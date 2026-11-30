@@ -1,6 +1,6 @@
 # ADR-009 · 开始审查时在 PR 上加 👀：CollabDock 唯一的 GitHub 写操作
 
-- **状态**：已采纳（Accepted）
+- **状态**：已采纳；[ADR-010](ADR-010-eyes-means-in-progress.md)（2026-11-30）起 👀 只在审查进行中保留，你的回应发到 GitHub 后撤掉
 - **日期**：2026-11-28
 - **演进关系**：修改 `ADR-008`（「CollabDock 只读 GitHub」→「只写这一件事」）
 - **落地 PR**：#21（自动开始审查 + 👀 标记）

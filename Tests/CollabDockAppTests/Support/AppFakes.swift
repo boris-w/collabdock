@@ -161,12 +161,41 @@ struct FakeConnectorFactory: ConnectorFactory {
 
 /// 记录「开始审查时加 👀」的调用
 final class RecordingReactor: PullRequestReacting, @unchecked Sendable {
+    struct Removal: Equatable {
+        let itemID: String
+        let reactionID: Int
+    }
     private let lock = NSLock()
     private var recorded: [String] = []
+    private var removed: [Removal] = []
+    private var nextID = 500
+    private var _removalOutcome: ReactionRemovalOutcome = .removed
     var calls: [String] { lock.withLock { recorded } }
+    /// 撤掉 👀 的请求（#24）
+    var removals: [Removal] { lock.withLock { removed } }
+    var removalOutcome: ReactionRemovalOutcome {
+        get { lock.withLock { _removalOutcome } }
+        set { lock.withLock { _removalOutcome = newValue } }
+    }
 
-    func addReaction(_ content: GitHubReactionContent, to item: CollaborationItem) async throws {
-        lock.withLock { recorded.append(item.id) }
+    func addReaction(_ content: GitHubReactionContent, to item: CollaborationItem) async throws -> StartReactionRecord {
+        let id = lock.withLock { () -> Int in
+            recorded.append(item.id)
+            nextID += 1
+            return nextID
+        }
+        return StartReactionRecord(
+            collectionURL: URL(string: "https://api.github.com/repos/acme/backend/issues/7/reactions")!,
+            reactionID: id,
+            addedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+    }
+
+    func removeReaction(_ record: StartReactionRecord, for item: CollaborationItem) async -> ReactionRemovalOutcome {
+        lock.withLock {
+            removed.append(Removal(itemID: item.id, reactionID: record.reactionID))
+            return _removalOutcome
+        }
     }
 }
 

@@ -754,6 +754,8 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
     public var triggerCommentAPIURL: URL?
     /// 是否由「自动开始审查」自动派发
     public var wasAutoStarted: Bool
+    /// CollabDock 开始本次审查时在 GitHub 加的 👀 记录（ADR-010：用于精准撤掉自己加的那个）
+    public var startReaction: StartReactionRecord?
 
     public init(
         id: String,
@@ -786,7 +788,8 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         completionReason: TaskCompletionReason? = nil,
         gitHubReviewVerdict: String? = nil,
         triggerCommentAPIURL: URL? = nil,
-        wasAutoStarted: Bool = false
+        wasAutoStarted: Bool = false,
+        startReaction: StartReactionRecord? = nil
     ) {
         self.id = id
         self.platform = platform
@@ -819,6 +822,7 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         self.gitHubReviewVerdict = gitHubReviewVerdict
         self.triggerCommentAPIURL = triggerCommentAPIURL
         self.wasAutoStarted = wasAutoStarted
+        self.startReaction = startReaction
     }
 
     enum CodingKeys: String, CodingKey {
@@ -828,7 +832,7 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         case sessionID, sessionHandle, localReportPath, deliveryURL
         case executionOutput, errorMessage, previousReview, reviewRound
         case remoteSessionStatus, completionReason, gitHubReviewVerdict
-        case triggerCommentAPIURL, wasAutoStarted
+        case triggerCommentAPIURL, wasAutoStarted, startReaction
     }
 
     /// 向后兼容解码：SQLite 旧行缺少新增字段时平滑补默认值
@@ -865,6 +869,7 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         self.gitHubReviewVerdict = try? c.decodeIfPresent(String.self, forKey: .gitHubReviewVerdict)
         self.triggerCommentAPIURL = try? c.decodeIfPresent(URL.self, forKey: .triggerCommentAPIURL)
         self.wasAutoStarted = (try? c.decodeIfPresent(Bool.self, forKey: .wasAutoStarted)) ?? false
+        self.startReaction = try? c.decodeIfPresent(StartReactionRecord.self, forKey: .startReaction)
     }
 
     public var displayContextTag: String {
