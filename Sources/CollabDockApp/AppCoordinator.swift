@@ -101,6 +101,8 @@ public final class AppCoordinator {
     private var runRegistry = ExecutionRunRegistry()
     private var syncState = InboxSyncState()
     private var isReconcilingPRStates: Bool = false
+    /// 正在发 DELETE 撤销中的 👀 键（`itemID|reactionID`），防止并发状态对齐重复发起删除
+    private var inFlightReactionRemovalKeys: Set<String> = []
     /// 连续自动开始失败时的最近一次错误文案（相同错误连续出现只通知一次，中间成功过则重置）
     private var lastAutoStartFailureMessage: String? = nil
 
@@ -899,6 +901,17 @@ public final class AppCoordinator {
                     )
                 }
             }
+            for update in result.prStateUpdates {
+                guard let idx = items.firstIndex(where: { $0.id == update.itemID }) else { continue }
+                if update.completionReason != nil {
+                    lodyMonitorTasks[update.itemID]?.cancel()
+                    lodyMonitorTasks.removeValue(forKey: update.itemID)
+                }
+                PRStateReconciler.apply(update, to: &items[idx])
+                if update.completionReason != nil, items[idx].startReaction != nil {
+                    await removeStartReactionIfNeeded(for: items[idx])
+                }
+            }
             await reconcileInboxGitHubPRStates(force: manual)
         } catch let persistenceError as PersistenceError {
             reportPersistenceFailure(persistenceError, operation: persistenceError.operation)
@@ -908,16 +921,27 @@ public final class AppCoordinator {
         }
     }
 
-    /// GraphQL 单次批量对齐收件箱中活跃 GitHub PR 的远端状态（Approve / Merged / Closed 自动归档；Request Changes 保留跟进，关联 ITER-017）
+    /// GraphQL 单次批量对齐收件箱中活跃 GitHub PR 的远端状态（Approve / Merged / Closed 自动归档；Request Changes 保留跟进；本人回应或归档后撤掉 👀，关联 ITER-017, ADR-010）
     public func reconcileInboxGitHubPRStates(force: Bool = false) async {
         guard !isPreviewMode,
               !isReconcilingPRStates,
-              settings.autoCompleteApprovedOrClosedPRs,
               settings.connectors.contains(where: { $0.platform == .github && $0.isEnabled }) else {
             return
         }
 
         if !force, let last = syncState.lastPRStateReconcileAt, clock.now.timeIntervalSince(last) < 25 {
+            return
+        }
+
+        isReconcilingPRStates = true
+        defer {
+            isReconcilingPRStates = false
+        }
+
+        // 每一轮状态同步先重试已归档（或已停止回到待确认）卡片上残留的 👀 记录，没有其他查询目标时也要执行
+        await retryResidualStartReactionRemovals()
+
+        guard settings.autoCompleteApprovedOrClosedPRs else {
             return
         }
 
@@ -934,9 +958,7 @@ public final class AppCoordinator {
             return
         }
 
-        isReconcilingPRStates = true
         defer {
-            isReconcilingPRStates = false
             syncState.lastPRStateReconcileAt = clock.now
         }
 
@@ -956,8 +978,17 @@ public final class AppCoordinator {
             snapshots: result.snapshots,
             viewerLogin: viewer
         )
+        let responseRemovalIDs = PRStateReconciler.startReactionRemovals(
+            for: items,
+            snapshots: result.snapshots,
+            viewerLogin: viewer
+        )
+
         var itemsToPersist: [CollaborationItem] = []
         itemsToPersist.reserveCapacity(updates.count)
+        var reactionRemovalIDSet: Set<String> = []
+        var itemsForReactionRemoval: [CollaborationItem] = []
+
         for update in updates {
             guard let idx = items.firstIndex(where: { $0.id == update.itemID }) else { continue }
             if update.completionReason != nil {
@@ -966,10 +997,28 @@ public final class AppCoordinator {
             }
             PRStateReconciler.apply(update, to: &items[idx])
             itemsToPersist.append(items[idx])
+            if update.completionReason != nil,
+               items[idx].startReaction != nil,
+               reactionRemovalIDSet.insert(items[idx].id).inserted {
+                itemsForReactionRemoval.append(items[idx])
+            }
+        }
+
+        for itemID in responseRemovalIDs {
+            guard reactionRemovalIDSet.insert(itemID).inserted,
+                  let item = items.first(where: { $0.id == itemID }),
+                  item.startReaction != nil else {
+                continue
+            }
+            itemsForReactionRemoval.append(item)
         }
 
         for updated in itemsToPersist {
             await persistItem(updated)
+        }
+
+        for item in itemsForReactionRemoval {
+            await removeStartReactionIfNeeded(for: item)
         }
     }
 
@@ -1060,7 +1109,10 @@ public final class AppCoordinator {
         items[idx].progressMessage = nil
         let updated = items[idx]
         if !isPreviewMode && !updated.id.hasPrefix("demo-") {
-            Task { await self.persistItem(updated) }
+            Task {
+                await self.persistItem(updated)
+                await self.removeStartReactionIfNeeded(for: updated)
+            }
         }
     }
 
@@ -1079,18 +1131,27 @@ public final class AppCoordinator {
         }
         let updated = items[idx]
         if !isPreviewMode && !updated.id.hasPrefix("demo-") {
-            Task { await self.persistItem(updated) }
+            Task {
+                await self.persistItem(updated)
+                await self.removeStartReactionIfNeeded(for: updated)
+            }
         }
     }
 
     /// 彻底删除单条列表记录（同步移除 SQLite collaboration_items，但保留 seen_events 去重记录与 review_usage_runs 用量账本）
     public func deleteItem(id: String) {
+        let itemToDelete = items.first(where: { $0.id == id })
         lodyMonitorTasks[id]?.cancel()
         lodyMonitorTasks.removeValue(forKey: id)
         runRegistry.cancel(itemID: id)
         items.removeAll { $0.id == id }
         if !isPreviewMode && !id.hasPrefix("demo-") {
-            Task { await self.deletePersistedItem(id: id) }
+            Task {
+                await self.deletePersistedItem(id: id)
+                if let itemToDelete {
+                    await self.removeStartReactionIfNeeded(for: itemToDelete)
+                }
+            }
         }
     }
 
@@ -1100,10 +1161,11 @@ public final class AppCoordinator {
         guard !toDelete.isEmpty else { return }
         items.removeAll { !$0.status.isInboxActive }
         if !isPreviewMode {
-            let persistentIDs = toDelete.map(\.id).filter { !$0.hasPrefix("demo-") }
+            let persistentItems = toDelete.filter { !$0.id.hasPrefix("demo-") }
             Task {
-                for id in persistentIDs {
-                    await self.deletePersistedItem(id: id)
+                for item in persistentItems {
+                    await self.deletePersistedItem(id: item.id)
+                    await self.removeStartReactionIfNeeded(for: item)
                 }
             }
         }
@@ -1154,6 +1216,9 @@ public final class AppCoordinator {
             for superseded in importResult.supersededItems {
                 if let idx = items.firstIndex(where: { $0.id == superseded.id }) {
                     items[idx] = superseded
+                }
+                if superseded.startReaction != nil {
+                    await removeStartReactionIfNeeded(for: superseded)
                 }
             }
             if let existingIdx = items.firstIndex(where: { $0.id == item.id }) {
@@ -1378,6 +1443,10 @@ public final class AppCoordinator {
                 }
 
                 guard self.runRegistry.isCurrent(ticket) else {
+                    if case .backgroundDispatched(let dispatched, _, _, _) = outcome,
+                       dispatched.startReaction != nil {
+                        await self.removeStartReactionIfNeeded(for: dispatched)
+                    }
                     return
                 }
 
@@ -1444,6 +1513,9 @@ public final class AppCoordinator {
         restorePendingOnCancel(itemID: id)
         if let itemBeforeCancel {
             cancelRemoteLodyTurnIfNeeded(for: itemBeforeCancel)
+            if !isPreviewMode, !itemBeforeCancel.id.hasPrefix("demo-"), itemBeforeCancel.startReaction != nil {
+                Task { await self.removeStartReactionIfNeeded(for: itemBeforeCancel) }
+            }
         }
     }
 
@@ -1464,11 +1536,77 @@ public final class AppCoordinator {
         items[idx].wasAutoStarted = false
         let updated = items[idx]
         if !isPreviewMode && !id.hasPrefix("demo-") {
-            Task { await self.persistItem(updated) }
+            Task {
+                await self.persistItem(updated)
+                await self.removeStartReactionIfNeeded(for: updated)
+            }
         }
         if let itemBeforeCancel {
             cancelRemoteLodyTurnIfNeeded(for: itemBeforeCancel)
         }
+    }
+
+    private func retryResidualStartReactionRemovals() async {
+        let candidates = items.filter { item in
+            !item.id.hasPrefix("demo-")
+                && item.startReaction != nil
+                && (!item.status.isInboxActive || item.status == .pendingConfirmation)
+        }
+        for candidate in candidates {
+            await removeStartReactionIfNeeded(for: candidate)
+        }
+    }
+
+    private func removeStartReactionIfNeeded(for item: CollaborationItem) async {
+        guard !isPreviewMode,
+              !item.id.hasPrefix("demo-"),
+              let record = item.startReaction else {
+            return
+        }
+        let flightKey = "\(item.id)|\(record.reactionID)"
+        guard inFlightReactionRemovalKeys.insert(flightKey).inserted else {
+            return
+        }
+        defer {
+            inFlightReactionRemovalKeys.remove(flightKey)
+        }
+
+        // 若同 PR 已有更新的活跃审查卡片持有同一 reaction（如复审 200 复用），仅清理旧卡片记录，不删除新轮次的 👀
+        let ownedByAnotherActiveItem = items.contains { other in
+            other.id != item.id
+                && other.status.isInboxActive
+                && other.status != .pendingConfirmation
+                && other.startReaction?.reactionID == record.reactionID
+                && other.startReaction?.collectionURL == record.collectionURL
+        }
+        if ownedByAnotherActiveItem {
+            await clearStartReactionRecord(record, forItemID: item.id)
+            return
+        }
+
+        let connectorContext = ConnectorBuildContext(
+            platform: item.platform,
+            rules: settings.effectiveRules(for: item.platform),
+            environment: environment
+        )
+        guard let reactor = connectorFactory.makePRReactor(context: connectorContext) else {
+            return
+        }
+
+        let outcome = await reactor.removeReaction(record, for: item)
+        if outcome.clearsRecord {
+            await clearStartReactionRecord(record, forItemID: item.id)
+        }
+    }
+
+    private func clearStartReactionRecord(_ record: StartReactionRecord, forItemID itemID: String) async {
+        guard let idx = items.firstIndex(where: { $0.id == itemID }),
+              items[idx].startReaction == record else {
+            return
+        }
+        items[idx].startReaction = nil
+        let updated = items[idx]
+        await persistItem(updated)
     }
 
     private func activeLodyHandleToCancel(for item: CollaborationItem) -> AgentSessionHandle? {

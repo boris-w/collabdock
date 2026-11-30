@@ -287,8 +287,8 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
         ).item
     }
 
-    /// 开始审查时在 PR 或触发评论上添加 👀 表情（ADR-009：CollabDock 唯一的 GitHub 写操作）
-    public func addReaction(_ content: GitHubReactionContent, to item: CollaborationItem) async throws {
+    /// 开始审查时在 PR 或触发评论上添加 👀 表情并返回记录（ADR-009 / ADR-010）
+    public func addReaction(_ content: GitHubReactionContent, to item: CollaborationItem) async throws -> StartReactionRecord {
         guard let token = await tokenProvider.fetchToken(), !token.isEmpty else {
             throw GitHubConnectorError.missingToken
         }
@@ -302,7 +302,16 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
 
         let (data, resp) = try await transport.data(for: req)
         if resp.statusCode == 200 || resp.statusCode == 201 {
-            return
+            guard let decoded = try? JSONDecoder().decode(GHReactionResponse.self, from: data),
+                  decoded.id > 0 else {
+                throw GitHubConnectorError.invalidResponse
+            }
+            // 200（已存在）也用本次本地时间，避免上一轮的 review 误撤本轮 👀
+            return StartReactionRecord(
+                collectionURL: endpoint,
+                reactionID: decoded.id,
+                addedAt: Date()
+            )
         }
         if resp.statusCode == 401 {
             throw GitHubConnectorError.unauthorized
@@ -311,6 +320,37 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
             statusCode: resp.statusCode,
             message: String(data: data, encoding: .utf8) ?? ""
         )
+    }
+
+    /// 撤掉 CollabDock 自己添加的 👀 表情（ADR-010：先重校验记录地址，不可信绝不发请求）
+    public func removeReaction(_ record: StartReactionRecord, for item: CollaborationItem) async -> ReactionRemovalOutcome {
+        guard GitHubReactionTarget.isTrustedRecord(record, for: item, apiBaseURL: baseURL) else {
+            return .invalidRecord
+        }
+        guard let token = await tokenProvider.fetchToken(), !token.isEmpty else {
+            return .retryLater
+        }
+        let deleteURL = record.collectionURL.appendingPathComponent(String(record.reactionID))
+        var req = makeRequest(url: deleteURL, token: token)
+        req.httpMethod = "DELETE"
+
+        let resp: HTTPURLResponse
+        do {
+            (_, resp) = try await transport.data(for: req)
+        } catch {
+            return .retryLater
+        }
+
+        switch resp.statusCode {
+        case 200, 204:
+            return .removed
+        case 404:
+            return .alreadyGone
+        case 401, 403:
+            return .rejected
+        default:
+            return .retryLater
+        }
     }
 
     // MARK: - Private Hydration Helpers
@@ -770,6 +810,16 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
         }
     }
 
+    public struct PRRemoteCommentEntry: Equatable, Sendable {
+        public let authorLogin: String
+        public let createdAt: Date?
+
+        public init(authorLogin: String, createdAt: Date?) {
+            self.authorLogin = authorLogin
+            self.createdAt = createdAt
+        }
+    }
+
     public struct PRRemoteStatusSnapshot: Equatable, Sendable {
         public let repository: String
         public let number: Int
@@ -777,6 +827,7 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
         public let merged: Bool
         public let headRefOID: String?
         public let reviews: [PRRemoteReviewEntry]
+        public let comments: [PRRemoteCommentEntry]
 
         public init(
             repository: String,
@@ -784,7 +835,8 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
             state: String,
             merged: Bool,
             headRefOID: String?,
-            reviews: [PRRemoteReviewEntry]
+            reviews: [PRRemoteReviewEntry],
+            comments: [PRRemoteCommentEntry] = []
         ) {
             self.repository = repository
             self.number = number
@@ -792,6 +844,7 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
             self.merged = merged
             self.headRefOID = headRefOID
             self.reviews = reviews
+            self.comments = comments
         }
     }
 
@@ -849,6 +902,12 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
                     submittedAt
                     author { login }
                     commit { oid }
+                  }
+                }
+                comments(last: 20) {
+                  nodes {
+                    author { login }
+                    createdAt
                   }
                 }
               }
@@ -913,13 +972,23 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
                 )
             }
 
+            let commentNodes = ((prObj["comments"] as? [String: Any])?["nodes"] as? [[String: Any]]) ?? []
+            let comments: [PRRemoteCommentEntry] = commentNodes.compactMap { node in
+                guard let authorLogin = (node["author"] as? [String: Any])?["login"] as? String else {
+                    return nil
+                }
+                let createdAt = parseISO8601(node["createdAt"] as? String)
+                return PRRemoteCommentEntry(authorLogin: authorLogin, createdAt: createdAt)
+            }
+
             snapshots[target.key] = PRRemoteStatusSnapshot(
                 repository: target.repository,
                 number: target.number,
                 state: state,
                 merged: merged,
                 headRefOID: headRefOID,
-                reviews: reviews
+                reviews: reviews,
+                comments: comments
             )
         }
         return (viewerLogin, snapshots)
@@ -1106,6 +1175,10 @@ private struct GHComment: Decodable {
     let id: Int
     let body: String
     let user: GHUser
+}
+
+private struct GHReactionResponse: Decodable {
+    let id: Int
 }
 
 private struct GHOptionalUser: Decodable {

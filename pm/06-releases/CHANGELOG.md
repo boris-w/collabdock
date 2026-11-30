@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Changed
+- **👀 语义收紧为「审查进行中」：你的回应发到 GitHub、停止审查或卡片结束后精准撤掉 CollabDock 加的 👀** (`PR #24`, `ADR-010`)：
+  - 新增 `StartReactionRecord` 与 `CollaborationItem.startReaction`（旧数据平滑解码为 `nil`）；`PullRequestReacting.addReaction` 在 201 / 200 时均返回包含集合地址、表情 ID 与本次本地时间的记录（响应缺少有效 `id` 时抛错），`ReviewExecutionService` 在派发成功后同步写入结果与数据库（加 👀 失败不记录且不影响审查结果）。
+  - 新增 `ReactionRemovalOutcome`、`PullRequestReacting.removeReaction` 与 `GitHubReactionTarget.isTrustedRecord`：删除前严格重校验协议、主机（不区分大小写）、端口、无 userinfo/query/fragment/`%`、正整数 `reactionID` 以及本 PR / 仓库评论 `reactions` 路径，不可信记录直接返回 `.invalidRecord` 且绝不发请求；仅网络/5xx/无 token 返回 `.retryLater` 保留记录，204/404/401/403/无效记录均清掉记录。
+  - GraphQL PR 状态批量查询新增 `comments(last: 20)` 与 `PRRemoteCommentEntry`；`PRStateReconciler.startReactionRemovals` 检出在 `addedAt` 之后严格出现本人已提交 review（`COMMENTED` / `APPROVED` / `CHANGES_REQUESTED`，不含 `PENDING`）或 PR 对话评论的卡片（登录名不区分大小写）。
+  - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
+
 ### Fixed
 - **移除界面与完成通知中残留的「草稿 / Draft」措辞** (`PR #23`)：
   - Lody 审查完成系统通知标题从「CollabDock · 草稿已就绪 / Draft Ready」改为「CollabDock · 审查完成 / Review Finished」。

@@ -227,8 +227,11 @@ public struct ReviewExecutionService: Sendable {
 
         try await persist(.upsertItem) { try await store.upsertItem(dispatched) }
         if request.addStartReaction, let reactor {
-            // ADR-009：加 👀 失败静默忽略，绝不影响已落盘的审查结果
-            try? await reactor.addReaction(.eyes, to: dispatched)
+            // ADR-009 / ADR-010：加 👀 失败静默忽略，绝不影响已落盘的审查结果；成功则记住记录并写库以便后续精准撤销
+            if let record = try? await reactor.addReaction(.eyes, to: dispatched) {
+                dispatched.startReaction = record
+                try await persist(.upsertItem) { try await store.upsertItem(dispatched) }
+            }
         }
         return .backgroundDispatched(
             item: dispatched,

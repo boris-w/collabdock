@@ -126,4 +126,46 @@ public enum PRStateReconciler {
             item.gitHubReviewVerdict = update.latestViewerVerdict
         }
     }
+
+    /// 找出记录了 👀 且远端快照在 `addedAt` 之后（严格晚于）已出现本人回应的条目 ID（ADR-010）：
+    /// 本人回应包括已提交的 COMMENTED / APPROVED / CHANGES_REQUESTED review（不含 PENDING），以及 PR 对话评论。
+    public static func startReactionRemovals(
+        for items: [CollaborationItem],
+        snapshots: [String: GitHubConnector.PRRemoteStatusSnapshot],
+        viewerLogin: String
+    ) -> [String] {
+        let targetLogin = viewerLogin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !targetLogin.isEmpty else { return [] }
+
+        let submittedReviewStates: Set<String> = ["COMMENTED", "APPROVED", "CHANGES_REQUESTED"]
+        var result: [String] = []
+
+        for item in items {
+            guard item.platform == .github,
+                  !item.id.hasPrefix("demo-"),
+                  let record = item.startReaction,
+                  case .codeChange(let code) = item.payload,
+                  code.number > 0 else {
+                continue
+            }
+            let lookupKey = Self.key(repository: code.repository, number: code.number)
+            guard let snapshot = snapshots[lookupKey] else {
+                continue
+            }
+
+            let hasReviewAfter = snapshot.reviews.contains { review in
+                review.authorLogin.lowercased() == targetLogin
+                    && submittedReviewStates.contains(review.state.uppercased())
+                    && (review.submittedAt.map { $0 > record.addedAt } ?? false)
+            }
+            let hasCommentAfter = snapshot.comments.contains { comment in
+                comment.authorLogin.lowercased() == targetLogin
+                    && (comment.createdAt.map { $0 > record.addedAt } ?? false)
+            }
+            if hasReviewAfter || hasCommentAfter {
+                result.append(item.id)
+            }
+        }
+        return result
+    }
 }
