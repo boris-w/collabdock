@@ -126,7 +126,7 @@ struct ReviewStartReactionSpecTests {
         let transport = ReactionTransport(status: 201)
         let connector = GitHubConnector(transport: transport, tokenProvider: ReactionToken(value: "gho_placeholder"))
 
-        try await connector.addReaction(.eyes, to: Self.pr())
+        _ = try await connector.addReaction(.eyes, to: Self.pr())
 
         let req = try #require(transport.recorded.first)
         #expect(transport.recorded.count == 1)
@@ -144,7 +144,7 @@ struct ReviewStartReactionSpecTests {
         let transport = ReactionTransport(status: 200)
         let connector = GitHubConnector(transport: transport, tokenProvider: ReactionToken(value: "gho_placeholder"))
 
-        try await connector.addReaction(.eyes, to: Self.pr(commentURL: "https://api.github.com/repos/acme/backend/issues/comments/777"))
+        _ = try await connector.addReaction(.eyes, to: Self.pr(commentURL: "https://api.github.com/repos/acme/backend/issues/comments/777"))
 
         #expect(transport.recorded.map { $0.url?.absoluteString } == ["https://api.github.com/repos/acme/backend/issues/comments/777/reactions"])
     }
@@ -154,7 +154,7 @@ struct ReviewStartReactionSpecTests {
         let transport = ReactionTransport(status: 201)
         let connector = GitHubConnector(transport: transport, tokenProvider: ReactionToken(value: "gho_placeholder"))
 
-        try await connector.addReaction(.eyes, to: Self.pr(commentURL: "https://evil.test/repos/acme/backend/issues/comments/777"))
+        _ = try await connector.addReaction(.eyes, to: Self.pr(commentURL: "https://evil.test/repos/acme/backend/issues/comments/777"))
 
         #expect(transport.recorded.allSatisfy { $0.url?.host == "api.github.com" })
         #expect(transport.recorded.map { $0.url?.path } == ["/repos/acme/backend/issues/7/reactions"])
@@ -379,12 +379,35 @@ final class RecordingReactor: PullRequestReacting, @unchecked Sendable {
         set { lock.withLock { _error = newValue } }
     }
 
-    func addReaction(_ content: GitHubReactionContent, to item: CollaborationItem) async throws {
-        let failure = lock.withLock { () -> Error? in
+    private var removedRecords: [StartReactionRecord] = []
+    private var _removalOutcome: ReactionRemovalOutcome = .removed
+    private var nextID = 100
+    /// 已请求撤掉的记录（#24：👀 只表示「审查进行中」）
+    var removals: [StartReactionRecord] { lock.withLock { removedRecords } }
+    var removalOutcome: ReactionRemovalOutcome {
+        get { lock.withLock { _removalOutcome } }
+        set { lock.withLock { _removalOutcome = newValue } }
+    }
+
+    func addReaction(_ content: GitHubReactionContent, to item: CollaborationItem) async throws -> StartReactionRecord {
+        let (failure, id) = lock.withLock { () -> (Error?, Int) in
             recorded.append(Call(itemID: item.id, content: content))
-            return _error
+            nextID += 1
+            return (_error, nextID)
         }
         if let failure { throw failure }
+        return StartReactionRecord(
+            collectionURL: URL(string: "https://api.github.com/repos/acme/backend/issues/1/reactions")!,
+            reactionID: id,
+            addedAt: Date(timeIntervalSince1970: 1_900_000_000)
+        )
+    }
+
+    func removeReaction(_ record: StartReactionRecord, for item: CollaborationItem) async -> ReactionRemovalOutcome {
+        lock.withLock {
+            removedRecords.append(record)
+            return _removalOutcome
+        }
     }
 }
 
