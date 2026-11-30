@@ -711,7 +711,7 @@ public enum PreviewSnapshotter {
             (isZH ? "待确认 3" : "Pending 3", false, 0, 3, 0, false, false, .pending),
             (isZH ? "执行中 1" : "Running 1", false, 1, 0, 0, false, false, .running(blinking: false)),
             (isZH ? "执行眨眼" : "Blinking", false, 1, 0, 0, false, true, .running(blinking: true)),
-            (isZH ? "草稿就绪" : "Draft Ready", false, 0, 0, 1, false, false, .draftReady),
+            (isZH ? "审查完成" : "Reviewed", false, 0, 0, 1, false, false, .draftReady),
             (isZH ? "已暂停" : "Paused", true, 0, 0, 0, false, false, .paused),
             (isZH ? "异常" : "Error", false, 0, 0, 0, true, false, .error)
         ]

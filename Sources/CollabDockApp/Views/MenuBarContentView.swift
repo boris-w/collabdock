@@ -732,7 +732,7 @@ public struct MenuBarContentView: View {
 
     private func statusLabel(_ status: CollaborationTaskStatus) -> String {
         switch status {
-        case .draftReady: return L("Draft Ready")
+        case .draftReady: return L("Reviewed")
         case .completed: return L("Done")
         case .failed: return L("Failed")
         case .dismissed: return L("Dismissed")
@@ -951,7 +951,7 @@ private struct DraftResultCardView: View {
         if item.gitHubReviewVerdict == "CHANGES_REQUESTED" {
             return (L("Awaiting Fix"), CDTheme.statusAmber, false)
         }
-        return (L("Draft Ready"), CDTheme.statusGreen, false)
+        return (L("Reviewed"), CDTheme.statusGreen, false)
     }
 
     var body: some View {

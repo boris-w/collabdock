@@ -1260,19 +1260,19 @@
         }
       }
     },
-    "CollabDock · Draft Ready": {
+    "CollabDock · Review Finished": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "CollabDock · Draft Ready"
+            "value": "CollabDock · Review Finished"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "CollabDock · 草稿已就绪"
+            "value": "CollabDock · 审查完成"
           }
         }
       }
@@ -1885,23 +1885,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已完成"
-          }
-        }
-      }
-    },
-    "Draft Ready": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Draft Ready"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "草稿就绪"
           }
         }
       }
@@ -4439,19 +4422,19 @@
         }
       }
     },
-    "Send macOS notifications for new requests or ready drafts": {
+    "Send macOS notifications for new requests or finished reviews": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send macOS notifications for new requests or ready drafts"
+            "value": "Send macOS notifications for new requests or finished reviews"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "有新协作请求或草稿就绪时发送 macOS 原生通知"
+            "value": "有新请求或审查完成时发送 macOS 原生通知"
           }
         }
       }

@@ -94,7 +94,7 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
     public func postCompletionNotification(for item: CollaborationItem, summary: String, enabled: Bool) {
         guard enabled, isRunningInsideAppBundle else { return }
         let content = UNMutableNotificationContent()
-        content.title = L("CollabDock · Draft Ready")
+        content.title = L("CollabDock · Review Finished")
         content.subtitle = "\(item.platform.displayName) · \(item.displayContextTag)"
         content.body = String(summary.prefix(140))
         content.sound = .default
