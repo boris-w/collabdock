@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### Fixed
+- **移除界面与完成通知中残留的「草稿 / Draft」措辞** (`PR #23`)：
+  - Lody 审查完成系统通知标题从「CollabDock · 草稿已就绪 / Draft Ready」改为「CollabDock · 审查完成 / Review Finished」。
+  - `MenuBarContentView` 中 `.draftReady` 状态与非 Lody 历史卡片兜底标签统一改为「审查完成 / Reviewed」；设置页通知开关文案改为「有新请求或审查完成时发送 macOS 原生通知」。
+  - 同步更新 `PreviewSnapshotter` 演示文案并重新生成菜单栏图标状态截图（中英文）。
 - **修复「停止 / 停止并换个设置重来」未真正取消 Lody 远端审查轮次的问题，并补齐自动开始通知交互按钮** (`PR #22`)：
   - Core 新增 `SessionCancelling` 协议并由 `LodyBackend` 实现：调用 `lody session cancel <sessionId> --json [--workspace <ws>]`（中性临时 cwd、剥离敏感环境变量、npx 回退一致、提取 stdout JSON error；空会话 ID 直接抛错且绝不启动 lody 以防回退到 `LODY_SESSION_ID`）。
   - App `ExecutionBackendFactory` 新增 `makeSessionCanceller(config:)`，`cancelRunningItem` 与 `stopAndReconfigureItem` 对仍在运行（或状态未知）的 Lody 会话真正发起取消，卡片回到待确认，取消失败写入 `lastSystemNotice`。

@@ -850,7 +850,7 @@ public struct SettingsView: View {
                     step: 30
                 )
                 Toggle(L("Launch at login"), isOn: $coordinator.settings.launchAtLogin)
-                Toggle(L("Send macOS notifications for new requests or ready drafts"), isOn: $coordinator.settings.notificationsEnabled)
+                Toggle(L("Send macOS notifications for new requests or finished reviews"), isOn: $coordinator.settings.notificationsEnabled)
             }
 
             if coordinator.settings.developerModeEnabled {
