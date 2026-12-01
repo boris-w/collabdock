@@ -477,6 +477,20 @@ public struct SettingsView: View {
             }
         )
 
+        let lodyModes = coordinator.lodyModeOptions(forAgentConfig: currentLodyAgent)
+        let lodyModeBinding = Binding<String>(
+            get: {
+                let preferred = coordinator.preferredLodyMode(forAgentConfig: currentLodyAgent)
+                if lodyModes.contains(where: { $0.id == preferred }) {
+                    return preferred
+                }
+                return "__agent_default__"
+            },
+            set: { newValue in
+                coordinator.setPreferredLodyMode(newValue, forAgentConfig: currentLodyAgent)
+            }
+        )
+
         let discoveredWorkspaces = coordinator.lodyCatalog?.workspaces ?? []
         let lodyWorkspaceBinding = Binding<String>(
             get: {
@@ -538,6 +552,12 @@ public struct SettingsView: View {
                     Text(L("This Lody Agent did not report individual models; its default model will be used automatically."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                Picker(L("Default Mode"), selection: lodyModeBinding) {
+                    ForEach(lodyModes) { option in
+                        Text(option.displayName).tag(option.id)
+                    }
                 }
 
                 Picker(L("Default Reasoning Effort"), selection: $coordinator.settings.defaultEffort) {
