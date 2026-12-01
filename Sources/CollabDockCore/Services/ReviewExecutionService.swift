@@ -217,6 +217,8 @@ public struct ReviewExecutionService: Sendable {
         dispatched.sessionHandle = runResult.sessionHandle
         dispatched.sessionID = runResult.sessionHandle?.sessionID
         dispatched.remoteSessionStatus = .running
+        dispatched.dispatchedLodyAgentConfig = Self.normalizedDispatchedValue(plan.lodyAgentConfig)
+        dispatched.dispatchedModel = Self.normalizedDispatchedValue(plan.model)
 
         let summaryText = isResumingSameLody
             ? CoreL10n.format("Sent round %lld incremental re-review to the existing Lody session; analyzing in background...", item.reviewRound)
@@ -270,6 +272,15 @@ public struct ReviewExecutionService: Sendable {
             createdAt: now,
             syncedAt: effectiveUsage.metricKind == .exact ? now : nil
         )
+    }
+
+    private static func normalizedDispatchedValue(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed.lowercased() != "default" else {
+            return nil
+        }
+        return trimmed
     }
 
     private func persistFailedItem(_ item: CollaborationItem, error: any Error) async throws {

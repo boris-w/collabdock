@@ -12,6 +12,11 @@
   - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
 
 ### Fixed
+- **修复续聊复审未沿用上一轮 Lody Agent 与模型的问题，并更新复审策略文案** (`PR #25`)：
+  - `CollaborationItem` 新增持久化字段 `dispatchedLodyAgentConfig` 与 `dispatchedModel`（空值、空白或 `"default"` 记为 `nil`，失败不记录，兼容旧数据解码）；`PreviousReviewContext` 新增 `lodyAgentConfig`，由 `InboxSyncService.findPreviousReview` 透传到下一轮。
+  - `AppCoordinator.defaultPlan(for:)` 在续聊原 Lody 会话时沿用上一轮的 agent 与模型（模型不在该 agent 列表或未知时退回 `"default"` 不传 `--model`，绝不使用默认 agent 记住的模型）；旧数据通过用量账本 `lodyAgentName` 与当前 Lody 目录反查并按模型 ID 或显示名还原，查不到时保持未知 agent 与 `"default"` 模型。
+  - `AppCoordinator.confirmAndRun` 在续聊原会话时不再改写 `defaultAgentConfig` 或对应 agent 记住的模型/模式；`LodyBackend.buildCommand` 在未知 agent 续聊时不回退到默认 agent 的配置。
+  - 新增 `ReviewContinuityMode.shortLabel(in:)` / `displayName(in:)`，将中英文复审策略文案统一改为模板描述（移除「增量 / Diff」措辞）；`TaskDetailView` 续聊模式下显示「原 Lody 会话 · <Agent> · <短 ID>」，模型下拉仅列出该 agent 的模型，切到「新开会话」时切回默认 agent 选择器。
 - **移除界面与完成通知中残留的「草稿 / Draft」措辞** (`PR #23`)：
   - Lody 审查完成系统通知标题从「CollabDock · 草稿已就绪 / Draft Ready」改为「CollabDock · 审查完成 / Review Finished」。
   - `MenuBarContentView` 中 `.draftReady` 状态与非 Lody 历史卡片兜底标签统一改为「审查完成 / Reviewed」；设置页通知开关文案改为「有新请求或审查完成时发送 macOS 原生通知」。

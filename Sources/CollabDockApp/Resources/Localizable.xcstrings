@@ -2093,6 +2093,23 @@
         }
       }
     },
+    "Existing Lody · %1$@ · %2$@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing Lody · %1$@ · %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Lody 会话 · %1$@ · %2$@"
+          }
+        }
+      }
+    },
     "Export / import shared team config (scopes, keywords, and prompt presets)": {
       "extractionState": "manual",
       "localizations": {

@@ -530,10 +530,11 @@ public struct InboxSyncService: Sendable {
             reviewedHeadSHA: priorSHA,
             reviewedAt: prior.createdAt,
             engine: engine,
-            model: nil,
+            model: prior.dispatchedModel,
             sessionID: sessionID,
             summarySnippet: snippet,
-            reviewRound: prior.reviewRound
+            reviewRound: prior.reviewRound,
+            lodyAgentConfig: prior.dispatchedLodyAgentConfig
         )
     }
 

@@ -29,7 +29,19 @@ struct TaskDetailView: View {
     }
 
     private var effectiveLodyAgentConfig: String {
-        plan.lodyAgentConfig ?? coordinator.settings.lodyConfig.defaultAgentConfig
+        if isContinuingExistingLodySession {
+            return plan.lodyAgentConfig ?? "default"
+        }
+        return plan.lodyAgentConfig ?? coordinator.settings.lodyConfig.defaultAgentConfig
+    }
+
+    private var continuedSessionAgentDisplayName: String? {
+        guard let raw = plan.lodyAgentConfig?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              raw.lowercased() != "default" else {
+            return nil
+        }
+        return coordinator.lodyAgentConfigDisplayName(for: raw)
     }
 
     private var lodyAgents: [LodyAgentConfigOption] {
@@ -112,6 +124,27 @@ struct TaskDetailView: View {
             plan.lodyAgentConfig = selector
             plan.model = coordinator.preferredLodyModel(forAgentConfig: selector)
             plan.mode = coordinator.preferredLodyMode(forAgentConfig: selector)
+        }
+    }
+
+    private func selectContinuityMode(_ mode: ReviewContinuityMode) {
+        let wasContinuing = isContinuingExistingLodySession
+        withAnimation(.snappy(duration: 0.16)) {
+            plan.continuityMode = mode
+            let willContinue = mode == .continueSessionIncremental
+                && item.previousReview?.engine == .lody
+                && item.previousReview?.canContinueSameSession == true
+            if willContinue && !wasContinuing {
+                let continued = coordinator.defaultPlan(for: item)
+                plan.lodyAgentConfig = continued.lodyAgentConfig
+                plan.model = continued.model
+                plan.mode = continued.mode
+            } else if !willContinue && wasContinuing {
+                let defaultAgent = coordinator.settings.lodyConfig.defaultAgentConfig
+                plan.lodyAgentConfig = defaultAgent
+                plan.model = coordinator.preferredLodyModel(forAgentConfig: defaultAgent)
+                plan.mode = coordinator.preferredLodyMode(forAgentConfig: defaultAgent)
+            }
         }
     }
 
@@ -465,7 +498,7 @@ struct TaskDetailView: View {
                     inlineMenuRow(label: L("Re-review"), value: plan.continuityMode.shortLabel) {
                         ForEach(allowedModes) { mode in
                             Button {
-                                plan.continuityMode = mode
+                                selectContinuityMode(mode)
                             } label: {
                                 if plan.continuityMode == mode {
                                     Label(mode.displayName, systemImage: "checkmark")
@@ -568,18 +601,30 @@ struct TaskDetailView: View {
 
                 if isContinuingExistingLodySession, let sid = item.previousReview?.sessionID {
                     CDHairlineDivider()
-                    HStack {
+                    let shortSID = String(sid.prefix(8))
+                    let targetLabel: String = {
+                        if let agentName = continuedSessionAgentDisplayName {
+                            return L("Existing Lody · %1$@ · %2$@", agentName, shortSID)
+                        }
+                        return L("Existing Lody · %@", shortSID)
+                    }()
+                    HStack(spacing: 8) {
                         Text(L("Resume Target"))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
-                        Spacer()
+                            .layoutPriority(1)
+                        Spacer(minLength: 4)
                         HStack(spacing: 4) {
                             Image(systemName: "cube.transparent")
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(AgentEngine.lody.brandAccent)
-                            Text(L("Existing Lody · %@", String(sid.prefix(8))))
-                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                            Text(targetLabel)
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
                                 .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .truncationMode(.middle)
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
