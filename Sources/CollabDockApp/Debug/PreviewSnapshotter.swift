@@ -88,10 +88,11 @@ public enum PreviewSnapshotter {
             to: dir.appendingPathComponent("detail-lody-dark.png")
         )
 
-        // 复审模式确认画布预览（续聊原 Lody 会话 + 增量 Diff）
+        // 复审模式确认画布预览（默认 agent 为 Claude Code，续聊第 1 轮 Antigravity · Gemini 4 Neon 会话）
         let reReviewCoord = AppCoordinator(previewMode: true)
         reReviewCoord.settings.defaultEngine = .lody
-        reReviewCoord.settings.lodyConfig.defaultAgentConfig = "lody-antigravity"
+        reReviewCoord.settings.lodyConfig.defaultAgentConfig = "lody-claude"
+        reReviewCoord.setPreferredLodyModel("opus", forAgentConfig: "lody-claude")
         reReviewCoord.setPreferredLodyModel("gemini-4-neon", forAgentConfig: "lody-antigravity")
         if let idx = reReviewCoord.items.firstIndex(where: { $0.id == "demo-gh-482" }) {
             reReviewCoord.items[idx].previousReview = PreviousReviewContext(
@@ -99,9 +100,11 @@ public enum PreviewSnapshotter {
                 reviewedHeadSHA: "99aabb1",
                 reviewedAt: Date().addingTimeInterval(-3600),
                 engine: .lody,
-                sessionID: "ses_r1_demo",
+                model: "gemini-4-neon",
+                sessionID: "11111111-2222-4333-8444-555555555555",
                 summarySnippet: isZH ? "发现 1 处并发刷新竞态" : "Found 1 concurrent refresh race condition",
-                reviewRound: 1
+                reviewRound: 1,
+                lodyAgentConfig: "lody-antigravity"
             )
             reReviewCoord.items[idx].reviewRound = 2
         }
@@ -680,7 +683,7 @@ public enum PreviewSnapshotter {
             to: dir.appendingPathComponent("showcase-07-detail-confirm-dark.png")
         )
 
-        // 8. 点进「第 2 轮复审」确认卡片（上一轮由 Lody 审查，本轮续聊原会话聚焦增量改动）
+        // 8. 点进「第 2 轮复审」确认卡片（默认 agent 为 Claude Code，上一轮用 Antigravity · Gemini 4 Neon 审查，本轮续聊沿用原 agent 与模型）
         let s8 = makeBaseCoord()
         if let idx = s8.items.firstIndex(where: { $0.id == "demo-gh-482" }) {
             s8.items[idx].previousReview = PreviousReviewContext(
@@ -688,10 +691,11 @@ public enum PreviewSnapshotter {
                 reviewedHeadSHA: "99aabb1",
                 reviewedAt: Date().addingTimeInterval(-3600),
                 engine: .lody,
-                model: "opus",
+                model: "gemini-4-neon",
                 sessionID: "11111111-2222-4333-8444-555555555555",
                 summarySnippet: isZH ? "发现 1 处并发刷新竞态" : "Found 1 concurrent refresh race condition",
-                reviewRound: 1
+                reviewRound: 1,
+                lodyAgentConfig: "lody-antigravity"
             )
             s8.items[idx].reviewRound = 2
         }

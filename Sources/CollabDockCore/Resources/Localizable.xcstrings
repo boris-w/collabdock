@@ -189,36 +189,36 @@
         }
       }
     },
-    "Continue Session · Incremental": {
+    "Continue Session": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continue Session · Incremental"
+            "value": "Continue Session"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续聊原会话 · 增量 Diff"
+            "value": "续聊原会话"
           }
         }
       }
     },
-    "Continue previous session · new commits only (recommended)": {
+    "Continue the previous Lody session with your follow-up template (recommended)": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continue previous session · new commits only (recommended)"
+            "value": "Continue the previous Lody session with your follow-up template (recommended)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续聊原会话 · 仅审新增改动（推荐，保留上轮记忆）"
+            "value": "续聊原 Lody 会话，使用你的复审模板（推荐，保留上轮记忆）"
           }
         }
       }
@@ -682,70 +682,36 @@
         }
       }
     },
-    "New Session · Full PR": {
+    "New Session · First-Review Template": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New Session · Full PR"
+            "value": "New Session · First-Review Template"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新开会话 · 全量 PR"
+            "value": "新开会话 · 首次审查模板"
           }
         }
       }
     },
-    "New Session · Incremental": {
+    "New Session · Follow-up Template": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "New Session · Incremental"
+            "value": "New Session · Follow-up Template"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新开会话 · 增量 Diff"
-          }
-        }
-      }
-    },
-    "New session · full PR re-review": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New session · full PR re-review"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新开会话 · 全量重审整个 PR"
-          }
-        }
-      }
-    },
-    "New session · new commits only (with prior summary)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New session · new commits only (with prior summary)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新开会话 · 仅审新增改动（附带上次摘要）"
+            "value": "新开会话 · 复审模板"
           }
         }
       }
@@ -1001,6 +967,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Slack Thread @mention，支持关联本地代码库只读排查（规划扩展）"
+          }
+        }
+      }
+    },
+    "Start a new Lody session with your first-review template": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a new Lody session with your first-review template"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新开 Lody 会话，使用你的首次审查模板"
+          }
+        }
+      }
+    },
+    "Start a new Lody session with your follow-up template": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a new Lody session with your follow-up template"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新开 Lody 会话，使用你的复审模板"
           }
         }
       }

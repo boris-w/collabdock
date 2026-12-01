@@ -646,7 +646,7 @@ public enum TaskCompletionReason: String, Codable, Hashable, Sendable {
     }
 }
 
-/// 同 PR 历史审查上下文（用于自动识别复审、原会话续聊与增量 Commit Diff，关联 REQ-010, TASK-015, ITER-013）
+/// 同 PR 历史审查上下文（用于自动识别复审、原会话续聊与沿用原 Lody Agent/模型，关联 REQ-010, TASK-015, ITER-013）
 public struct PreviousReviewContext: Codable, Hashable, Sendable {
     public let previousItemID: String
     public let reviewedHeadSHA: String
@@ -656,6 +656,7 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
     public let sessionID: String?
     public let summarySnippet: String?
     public let reviewRound: Int
+    public let lodyAgentConfig: String?
 
     public init(
         previousItemID: String,
@@ -665,7 +666,8 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
         model: String? = nil,
         sessionID: String? = nil,
         summarySnippet: String? = nil,
-        reviewRound: Int = 1
+        reviewRound: Int = 1,
+        lodyAgentConfig: String? = nil
     ) {
         self.previousItemID = previousItemID
         self.reviewedHeadSHA = reviewedHeadSHA
@@ -675,6 +677,7 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
         self.sessionID = sessionID
         self.summarySnippet = summarySnippet
         self.reviewRound = reviewRound
+        self.lodyAgentConfig = lodyAgentConfig
     }
 
     public var canContinueSameSession: Bool {
@@ -687,28 +690,42 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
 
 /// 重复审查（开发修复后再次叫你 Review）的执行策略（关联 REQ-010, TASK-015, ITER-013）
 public enum ReviewContinuityMode: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
-    /// 续聊原会话 + 仅聚焦上次审查后的增量 Commit Diff（保留上轮记忆）
+    /// 续聊原 Lody 会话，使用复审模板（保留上轮记忆）
     case continueSessionIncremental
-    /// 新开会话，聚焦增量 Commit Diff 并附带上轮结论摘要
+    /// 新开 Lody 会话，使用复审模板
     case freshSessionIncremental
-    /// 新开会话，重新全量审查整个 PR
+    /// 新开 Lody 会话，使用首次审查模板
     case freshSessionFull
 
     public var id: String { rawValue }
 
     public var shortLabel: String {
+        shortLabel(in: CoreL10n.currentLanguage)
+    }
+
+    public func shortLabel(in language: ResolvedLanguage) -> String {
         switch self {
-        case .continueSessionIncremental: return CoreL10n.string("Continue Session · Incremental")
-        case .freshSessionIncremental: return CoreL10n.string("New Session · Incremental")
-        case .freshSessionFull: return CoreL10n.string("New Session · Full PR")
+        case .continueSessionIncremental:
+            return CoreL10n.string("Continue Session", language: language)
+        case .freshSessionIncremental:
+            return CoreL10n.string("New Session · Follow-up Template", language: language)
+        case .freshSessionFull:
+            return CoreL10n.string("New Session · First-Review Template", language: language)
         }
     }
 
     public var displayName: String {
+        displayName(in: CoreL10n.currentLanguage)
+    }
+
+    public func displayName(in language: ResolvedLanguage) -> String {
         switch self {
-        case .continueSessionIncremental: return CoreL10n.string("Continue previous session · new commits only (recommended)")
-        case .freshSessionIncremental: return CoreL10n.string("New session · new commits only (with prior summary)")
-        case .freshSessionFull: return CoreL10n.string("New session · full PR re-review")
+        case .continueSessionIncremental:
+            return CoreL10n.string("Continue the previous Lody session with your follow-up template (recommended)", language: language)
+        case .freshSessionIncremental:
+            return CoreL10n.string("Start a new Lody session with your follow-up template", language: language)
+        case .freshSessionFull:
+            return CoreL10n.string("Start a new Lody session with your first-review template", language: language)
         }
     }
 }
@@ -756,6 +773,10 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
     public var wasAutoStarted: Bool
     /// CollabDock 开始本次审查时在 GitHub 加的 👀 记录（ADR-010：用于精准撤掉自己加的那个）
     public var startReaction: StartReactionRecord?
+    /// 派发成功时实际使用的 Lody Agent Config（空 / 空白 / `"default"` 记为 nil）
+    public var dispatchedLodyAgentConfig: String?
+    /// 派发成功时实际使用的模型 ID（空 / 空白 / `"default"` 记为 nil）
+    public var dispatchedModel: String?
 
     public init(
         id: String,
@@ -789,7 +810,9 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         gitHubReviewVerdict: String? = nil,
         triggerCommentAPIURL: URL? = nil,
         wasAutoStarted: Bool = false,
-        startReaction: StartReactionRecord? = nil
+        startReaction: StartReactionRecord? = nil,
+        dispatchedLodyAgentConfig: String? = nil,
+        dispatchedModel: String? = nil
     ) {
         self.id = id
         self.platform = platform
@@ -823,6 +846,8 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         self.triggerCommentAPIURL = triggerCommentAPIURL
         self.wasAutoStarted = wasAutoStarted
         self.startReaction = startReaction
+        self.dispatchedLodyAgentConfig = dispatchedLodyAgentConfig
+        self.dispatchedModel = dispatchedModel
     }
 
     enum CodingKeys: String, CodingKey {
@@ -833,6 +858,7 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         case executionOutput, errorMessage, previousReview, reviewRound
         case remoteSessionStatus, completionReason, gitHubReviewVerdict
         case triggerCommentAPIURL, wasAutoStarted, startReaction
+        case dispatchedLodyAgentConfig, dispatchedModel
     }
 
     /// 向后兼容解码：SQLite 旧行缺少新增字段时平滑补默认值
@@ -870,6 +896,8 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         self.triggerCommentAPIURL = try? c.decodeIfPresent(URL.self, forKey: .triggerCommentAPIURL)
         self.wasAutoStarted = (try? c.decodeIfPresent(Bool.self, forKey: .wasAutoStarted)) ?? false
         self.startReaction = try? c.decodeIfPresent(StartReactionRecord.self, forKey: .startReaction)
+        self.dispatchedLodyAgentConfig = try? c.decodeIfPresent(String.self, forKey: .dispatchedLodyAgentConfig)
+        self.dispatchedModel = try? c.decodeIfPresent(String.self, forKey: .dispatchedModel)
     }
 
     public var displayContextTag: String {

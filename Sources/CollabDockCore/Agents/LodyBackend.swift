@@ -110,8 +110,14 @@ public struct LodyBackend: ExecutionBackend, SessionCancelling {
     ) throws -> AgentCommandSpec {
         let plan = request.plan
         let resolvedBinary = resolveBinary(environment: request.environment)
-        let effectiveSelector = (plan.lodyAgentConfig?.isEmpty == false ? plan.lodyAgentConfig! : config.defaultAgentConfig)
-        let matchedOption = catalog?.matchAgentConfig(selector: effectiveSelector)
+        let isContinuingSameSession = plan.continuityMode == .continueSessionIncremental
+            && plan.previousReview?.engine == .lody
+            && plan.previousReview?.canContinueSameSession == true
+        let explicitSelector = plan.lodyAgentConfig?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let effectiveSelector: String = (!explicitSelector.isEmpty && explicitSelector != "default")
+            ? explicitSelector
+            : (isContinuingSameSession ? "" : config.defaultAgentConfig)
+        let matchedOption = effectiveSelector.isEmpty ? nil : catalog?.matchAgentConfig(selector: effectiveSelector)
         let target = resolveWorkspaceTarget(for: request.item, plan: plan, workspace: request.workspace)
         let hasDedicatedProject: Bool = {
             switch target {

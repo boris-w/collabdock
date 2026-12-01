@@ -1055,12 +1055,24 @@ public final class AppCoordinator {
             continuityMode = .freshSessionFull
         }
 
-        let lodyAgent = settings.lodyConfig.defaultAgentConfig
+        let lodyAgent: String?
         let model: String
-        if let suggested = item.suggestedModel, !suggested.isEmpty {
-            model = suggested
+        let mode: String?
+
+        if continuityMode == .continueSessionIncremental, let prev {
+            let continued = resolvedContinuedSessionTarget(for: prev)
+            lodyAgent = continued.agentConfig
+            model = continued.model
+            mode = continued.agentConfig.map { preferredLodyMode(forAgentConfig: $0) }
         } else {
-            model = preferredLodyModel(forAgentConfig: lodyAgent)
+            let defaultAgent = settings.lodyConfig.defaultAgentConfig
+            lodyAgent = defaultAgent
+            if let suggested = item.suggestedModel, !suggested.isEmpty {
+                model = suggested
+            } else {
+                model = preferredLodyModel(forAgentConfig: defaultAgent)
+            }
+            mode = preferredLodyMode(forAgentConfig: defaultAgent)
         }
 
         let candidates = presets(for: item)
@@ -1077,7 +1089,7 @@ public final class AppCoordinator {
             model: model,
             lodyAgentConfig: lodyAgent,
             effort: settings.defaultEffort,
-            mode: preferredLodyMode(forAgentConfig: lodyAgent),
+            mode: mode,
             presetID: presetID,
             launchMode: .nativeBackgroundSession,
             sandboxPolicy: .readOnly,
@@ -1087,6 +1099,60 @@ public final class AppCoordinator {
             previousReview: prev,
             extraInstructions: ""
         )
+    }
+
+    /// 续聊原 Lody 会话时解析上一轮的 agent 与模型：
+    /// - 优先使用上一轮记录的 `lodyAgentConfig` 与 `model`；
+    /// - 旧数据未记录时按 `previousItemID` 从用量账本反查 `lodyAgentName`（忽略大小写匹配当前 Lody 目录）与模型（按 ID 或显示名匹配）；
+    /// - 模型不在该 agent 的可选列表内，或无法确定 agent 时，模型一律返回 `"default"`（不传 `--model`），且绝不回退到默认 agent。
+    private func resolvedContinuedSessionTarget(for prev: PreviousReviewContext) -> (agentConfig: String?, model: String) {
+        let recordedAgent = Self.nonDefaultSelector(prev.lodyAgentConfig)
+        let recordedModel = Self.nonDefaultSelector(prev.model)
+
+        let resolvedAgent: String?
+        let candidateModel: String?
+
+        if let recordedAgent {
+            resolvedAgent = recordedAgent
+            candidateModel = recordedModel
+        } else {
+            let ledgerRun = usageRuns.first(where: { $0.itemID == prev.previousItemID && $0.engine == .lody })
+                ?? usageRuns.first(where: { $0.itemID == prev.previousItemID })
+            if let agentName = ledgerRun?.lodyAgentName?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !agentName.isEmpty,
+               let matchedAgent = lodyAgentConfigOptions.first(where: { $0.name.lowercased() == agentName.lowercased() }) {
+                resolvedAgent = matchedAgent.id
+                candidateModel = recordedModel ?? Self.nonDefaultSelector(ledgerRun?.model)
+            } else {
+                return (agentConfig: nil, model: "default")
+            }
+        }
+
+        guard let agentSelector = resolvedAgent else {
+            return (agentConfig: nil, model: "default")
+        }
+        guard let rawModel = candidateModel else {
+            return (agentConfig: agentSelector, model: "default")
+        }
+
+        let options = modelsForLody(agentConfig: agentSelector).filter { $0.id != "default" }
+        let loweredModel = rawModel.lowercased()
+        if let byID = options.first(where: { $0.id == rawModel || $0.id.lowercased() == loweredModel }) {
+            return (agentConfig: agentSelector, model: byID.id)
+        }
+        if let byDisplayName = options.first(where: { $0.displayName.lowercased() == loweredModel }) {
+            return (agentConfig: agentSelector, model: byDisplayName.id)
+        }
+        return (agentConfig: agentSelector, model: "default")
+    }
+
+    private static func nonDefaultSelector(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed.lowercased() != "default" else {
+            return nil
+        }
+        return trimmed
     }
 
     public func togglePause() {
@@ -1327,16 +1393,29 @@ public final class AppCoordinator {
         }
         effectivePlan.launchMode = .nativeBackgroundSession
 
-        let activeLodyCfg = effectivePlan.lodyAgentConfig ?? settings.lodyConfig.defaultAgentConfig
-        effectivePlan.lodyAgentConfig = activeLodyCfg
+        let isContinuingSameLody = effectivePlan.continuityMode == .continueSessionIncremental
+            && effectivePlan.previousReview?.engine == .lody
+            && effectivePlan.previousReview?.canContinueSameSession == true
+
+        let activeLodyCfg: String
+        if isContinuingSameLody {
+            // 续聊同一个 Lody 会话不能换成默认 agent；未知 agent 保持 nil，绝不回填默认 agent
+            activeLodyCfg = effectivePlan.lodyAgentConfig ?? ""
+        } else {
+            let resolved = effectivePlan.lodyAgentConfig ?? settings.lodyConfig.defaultAgentConfig
+            activeLodyCfg = resolved
+            effectivePlan.lodyAgentConfig = resolved
+        }
 
         if !autoStarted {
             settings.defaultEngine = .lody
-            settings.lodyConfig.defaultAgentConfig = activeLodyCfg
-            if !wasDirectEnginePlan {
-                setPreferredLodyModel(effectivePlan.model, forAgentConfig: activeLodyCfg)
-                if let chosenMode = effectivePlan.mode, !chosenMode.isEmpty {
-                    setPreferredLodyMode(chosenMode, forAgentConfig: activeLodyCfg)
+            if !isContinuingSameLody {
+                settings.lodyConfig.defaultAgentConfig = activeLodyCfg
+                if !wasDirectEnginePlan {
+                    setPreferredLodyModel(effectivePlan.model, forAgentConfig: activeLodyCfg)
+                    if let chosenMode = effectivePlan.mode, !chosenMode.isEmpty {
+                        setPreferredLodyMode(chosenMode, forAgentConfig: activeLodyCfg)
+                    }
                 }
             }
             settings.defaultEffort = effectivePlan.effort
@@ -1364,7 +1443,13 @@ public final class AppCoordinator {
         let notifyAutoStart = settings.autoStart.notifyOnStart
         let addReaction = settings.markReviewStartWithReaction
         let connectorRules = settings.effectiveRules(for: targetItem.platform)
-        let lodyAgentDisplayName = lodyAgentConfigDisplayName(for: activeLodyCfg)
+        let lodyAgentDisplayName: String? = {
+            if isContinuingSameLody {
+                guard let selector = Self.nonDefaultSelector(activeLodyCfg) else { return nil }
+                return lodyAgentConfigDisplayName(for: selector)
+            }
+            return lodyAgentConfigDisplayName(for: activeLodyCfg)
+        }()
 
         let repoNameForResolve = targetItem.payload.linkedRepository
         if let repoNameForResolve, let explicitDir = effectivePlan.targetDirectoryOverride, !explicitDir.isEmpty {
