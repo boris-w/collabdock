@@ -215,7 +215,7 @@ public struct AgentCommandBuilder: Sendable {
                 args.append(contentsOf: ["--model", chosenModel])
             }
 
-            if let modeID = resolvedLodyMode(plan: plan, agentOption: lodyAgentConfigOption) {
+            if let modeID = resolvedLodyMode(plan: plan) {
                 args.append(contentsOf: ["--mode", modeID])
             }
 
@@ -255,7 +255,7 @@ public struct AgentCommandBuilder: Sendable {
             args.append(contentsOf: ["--model", chosenModel])
         }
 
-        if let modeID = resolvedLodyMode(plan: plan, agentOption: lodyAgentConfigOption) {
+        if let modeID = resolvedLodyMode(plan: plan) {
             args.append(contentsOf: ["--mode", modeID])
         }
 
@@ -300,22 +300,12 @@ public struct AgentCommandBuilder: Sendable {
         )
     }
 
-    private func resolvedLodyMode(
-        plan: ExecutionPlan,
-        agentOption: LodyAgentConfigOption?
-    ) -> String? {
+    private func resolvedLodyMode(plan: ExecutionPlan) -> String? {
         let trimmed = plan.mode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !trimmed.isEmpty {
-            if trimmed == "__agent_default__" {
-                return nil
-            }
-            return trimmed
+        guard !trimmed.isEmpty, trimmed != "__agent_default__" else {
+            return nil
         }
-        if plan.sandboxPolicy == .readOnly,
-           let modeID = agentOption?.readOnlyModeID, !modeID.isEmpty {
-            return modeID
-        }
-        return nil
+        return trimmed
     }
 
     private func resolvableResumeSessionID(for plan: ExecutionPlan) -> String? {

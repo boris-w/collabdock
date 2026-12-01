@@ -12,6 +12,10 @@
   - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
 
 ### Fixed
+- **恢复 Lody 会话模式选择器，默认「跟随 Agent 默认」且不再静默回退到 Plan / 只读模式** (`PR #26`)：
+  - `AgentCommandBuilder.resolvedLodyMode` 移除 `readOnlyModeID` / `sandboxPolicy == .readOnly` 兜底：模式为 `nil`、空字符串或 `__agent_default__` 时在 `lody session create` 与 `lody session chat` 中均不传 `--mode`，由 Lody 按 agent 自身默认模式运行；仅在显式选择模式时传参。
+  - `AppCoordinator.preferredLodyMode(forAgentConfig:)` 仅在存在且该 agent 仍支持已存模式时返回，否则返回 `__agent_default__`（移除 `readOnlyModeID → plan → read-only → 首项` 兜底链）；新增 `lodyModeOptions(for:)` / `lodyModeOptions(forAgentConfig:)`，首项为「跟随 Agent 默认 / Follow Agent Default」后接生效 agent 目录模式并去重（续聊原会话使用上一轮 agent）；新审查确认运行时保存所选模式（含 `__agent_default__`），续聊复审不修改偏好。
+  - 确认卡片恢复「模式 / Mode」选择器（续聊模式列出上一轮 agent 的模式），「设置 → Lody」恢复「默认模式 / Default Mode」选择器，并更新中英文截图。
 - **修复续聊复审未沿用上一轮 Lody Agent 与模型的问题，并更新复审策略文案** (`PR #25`)：
   - `CollaborationItem` 新增持久化字段 `dispatchedLodyAgentConfig` 与 `dispatchedModel`（空值、空白或 `"default"` 记为 `nil`，失败不记录，兼容旧数据解码）；`PreviousReviewContext` 新增 `lodyAgentConfig`，由 `InboxSyncService.findPreviousReview` 透传到下一轮。
   - `AppCoordinator.defaultPlan(for:)` 在续聊原 Lody 会话时沿用上一轮的 agent 与模型（模型不在该 agent 列表或未知时退回 `"default"` 不传 `--model`，绝不使用默认 agent 记住的模型）；旧数据通过用量账本 `lodyAgentName` 与当前 Lody 目录反查并按模型 ID 或显示名还原，查不到时保持未知 agent 与 `"default"` 模型。

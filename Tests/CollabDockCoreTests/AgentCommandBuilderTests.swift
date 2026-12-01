@@ -49,8 +49,8 @@ struct AgentCommandBuilderTests {
         #expect(directSpec.arguments.contains("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"))
         #expect(directSpec.arguments.contains("--model"))
         #expect(directSpec.arguments.contains("gemini-4-neon"))
-        #expect(directSpec.arguments.contains("--mode"))
-        #expect(directSpec.arguments.contains("plan"))
+        // 未明确选择模式 → 不传 --mode，由 Lody 按 agent 自己的默认模式运行（不再回退到只读 / plan，见 LodyModeSpecTests）
+        #expect(!directSpec.arguments.contains("--mode"))
         #expect(directSpec.arguments.contains("--config-option"))
         #expect(directSpec.arguments.contains("thought_level=high"))
         #expect(directSpec.arguments.contains("--repo"))
@@ -148,8 +148,8 @@ struct AgentCommandBuilderTests {
         #expect(chatSpec.arguments.contains("ses_round1_abc"))
         #expect(chatSpec.arguments.contains("--model"))
         #expect(chatSpec.arguments.contains("gemini-4-neon"))
-        #expect(chatSpec.arguments.contains("--mode"))
-        #expect(chatSpec.arguments.contains("plan"))
+        // 未明确选择模式 → 续聊同样不传 --mode（不再回退到只读 / plan，见 LodyModeSpecTests）
+        #expect(!chatSpec.arguments.contains("--mode"))
         #expect(!chatSpec.arguments.contains("--worktree"))
 
         // 续聊消息只是复审模板 + PR 链接：不带提交范围、提交记录、拉取 / 对比命令或 force-push 提示（见 UserPromptTemplateSpecTests）

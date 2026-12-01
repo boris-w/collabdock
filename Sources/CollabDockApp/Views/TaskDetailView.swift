@@ -57,6 +57,17 @@ struct TaskDetailView: View {
             ?? ModelOption(id: plan.model, displayName: plan.model)
     }
 
+    private var modesForLody: [AgentModeOption] {
+        coordinator.lodyModeOptions(for: plan)
+    }
+
+    private var selectedModeOption: AgentModeOption {
+        let current = plan.mode ?? "__agent_default__"
+        return modesForLody.first(where: { $0.id == current })
+            ?? modesForLody.first
+            ?? AgentModeOption(id: "__agent_default__", displayName: L("Follow Agent Default"))
+    }
+
     private var availablePresets: [TaskPreset] {
         coordinator.presets(for: item)
     }
@@ -553,6 +564,25 @@ struct TaskDetailView: View {
                             plan.model = option.id
                         } label: {
                             if option.id == plan.model {
+                                Label(option.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(option.displayName)
+                            }
+                        }
+                    }
+                }
+
+                CDHairlineDivider()
+
+                inlineMenuRow(
+                    label: L("Mode"),
+                    value: selectedModeOption.displayName
+                ) {
+                    ForEach(modesForLody) { option in
+                        Button {
+                            plan.mode = option.id
+                        } label: {
+                            if option.id == selectedModeOption.id {
                                 Label(option.displayName, systemImage: "checkmark")
                             } else {
                                 Text(option.displayName)

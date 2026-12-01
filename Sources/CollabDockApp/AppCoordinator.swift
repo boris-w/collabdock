@@ -744,25 +744,52 @@ public final class AppCoordinator {
         LodyCatalogSnapshot.resolveModes(forAgentConfig: selector, catalog: lodyCatalog)
     }
 
-    func preferredLodyMode(forAgentConfig selector: String) -> String {
+    /// 返回某个 Lody Agent 的可选模式列表：第一项恒为「跟随 Agent 默认」（`__agent_default__`），后接该 agent 目录中的模式（去重）。
+    public func lodyModeOptions(forAgentConfig selector: String) -> [AgentModeOption] {
+        let defaultOption = AgentModeOption(
+            id: "__agent_default__",
+            displayName: L("Follow Agent Default")
+        )
+        let catalogModes = modesForLody(agentConfig: selector)
+        var seen: Set<String> = [defaultOption.id]
+        var result: [AgentModeOption] = [defaultOption]
+        for mode in catalogModes where seen.insert(mode.id).inserted {
+            result.append(mode)
+        }
+        return result
+    }
+
+    /// 返回指定执行计划对应的 Lody 模式可选项：续聊原会话用上一轮 agent，新会话用 `plan.lodyAgentConfig ?? 默认 agent`。
+    public func lodyModeOptions(for plan: ExecutionPlan) -> [AgentModeOption] {
+        let isContinuingSameLody = plan.continuityMode == .continueSessionIncremental
+            && plan.previousReview?.engine == .lody
+            && plan.previousReview?.canContinueSameSession == true
+        let effectiveAgent: String
+        if isContinuingSameLody {
+            if let explicit = Self.nonDefaultSelector(plan.lodyAgentConfig) {
+                effectiveAgent = explicit
+            } else if let prev = plan.previousReview,
+                      let resolved = resolvedContinuedSessionTarget(for: prev).agentConfig {
+                effectiveAgent = resolved
+            } else {
+                effectiveAgent = "default"
+            }
+        } else {
+            effectiveAgent = plan.lodyAgentConfig ?? settings.lodyConfig.defaultAgentConfig
+        }
+        return lodyModeOptions(forAgentConfig: effectiveAgent)
+    }
+
+    public func preferredLodyMode(forAgentConfig selector: String) -> String {
         let options = modesForLody(agentConfig: selector)
         let matched = lodyCatalog?.matchAgentConfig(selector: selector)
         let normalizedKey = matched?.id ?? selector
         if let saved = settings.lodyConfig.defaultModeByAgentConfig[normalizedKey]
             ?? settings.lodyConfig.defaultModeByAgentConfig[selector],
-           options.contains(where: { $0.id == saved }) {
+           saved == "__agent_default__" || options.contains(where: { $0.id == saved }) {
             return saved
         }
-        if let ro = matched?.readOnlyModeID, options.contains(where: { $0.id == ro }) {
-            return ro
-        }
-        if options.contains(where: { $0.id == "plan" }) {
-            return "plan"
-        }
-        if options.contains(where: { $0.id == "read-only" }) {
-            return "read-only"
-        }
-        return options.first?.id ?? "__agent_default__"
+        return "__agent_default__"
     }
 
     func setPreferredLodyMode(_ modeID: String, forAgentConfig selector: String) {
@@ -1063,7 +1090,7 @@ public final class AppCoordinator {
             let continued = resolvedContinuedSessionTarget(for: prev)
             lodyAgent = continued.agentConfig
             model = continued.model
-            mode = continued.agentConfig.map { preferredLodyMode(forAgentConfig: $0) }
+            mode = continued.agentConfig.map { preferredLodyMode(forAgentConfig: $0) } ?? "__agent_default__"
         } else {
             let defaultAgent = settings.lodyConfig.defaultAgentConfig
             lodyAgent = defaultAgent

@@ -1600,6 +1600,23 @@
         }
       }
     },
+    "Default Mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认模式"
+          }
+        }
+      }
+    },
     "Default Model": {
       "extractionState": "manual",
       "localizations": {
@@ -2208,6 +2225,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "首次审查"
+          }
+        }
+      }
+    },
+    "Follow Agent Default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Agent Default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随 Agent 默认"
           }
         }
       }
@@ -3177,6 +3211,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "将发送给 Lody 的提示词原文"
+          }
+        }
+      }
+    },
+    "Mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模式"
           }
         }
       }
