@@ -251,11 +251,11 @@ struct AgentCommandBuilderTests {
         )
         #expect(
             AgentSessionRunner.formatLodySessionTitle(item: prItem, hasDedicatedProject: true)
-            == "CR #4800 fix(chat): moderation follow-ups"
+            == "🔍 #4800 fix(chat): moderation follow-ups"
         )
         #expect(
             AgentSessionRunner.formatLodySessionTitle(item: prItem, hasDedicatedProject: false)
-            == "CR web #4800 fix(chat): moderation follow-ups"
+            == "🔍 web #4800 fix(chat): moderation follow-ups"
         )
 
         let runningJSON = #"{"ok":true,"session":{"id":"sess-demo-1","status":{"type":"running"},"contextWindowUsage":{"used":155979},"lastModel":{"modelId":"gemini-4-neon","name":"Gemini 4 Neon"}}}"#
