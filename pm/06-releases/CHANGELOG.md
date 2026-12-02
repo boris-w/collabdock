@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### Changed
+- **Lody 审查会话标题前缀由 `CR` 改为 `🔍`** (`PR #27`)：
+  - `AgentSessionRunner.formatLodySessionTitle` 为 PR 条目生成 `🔍 #<编号> <标题>`（独立归属到仓库 Lody 项目时）或 `🔍 <仓库短名> #<编号> <标题>`，方便在 Lody 侧边栏一眼与普通会话区分；非 PR 条目保持原有前缀，已有会话不改名。
 - **👀 语义收紧为「审查进行中」：你的回应发到 GitHub、停止审查或卡片结束后精准撤掉 CollabDock 加的 👀** (`PR #24`, `ADR-010`)：
   - 新增 `StartReactionRecord` 与 `CollaborationItem.startReaction`（旧数据平滑解码为 `nil`）；`PullRequestReacting.addReaction` 在 201 / 200 时均返回包含集合地址、表情 ID 与本次本地时间的记录（响应缺少有效 `id` 时抛错），`ReviewExecutionService` 在派发成功后同步写入结果与数据库（加 👀 失败不记录且不影响审查结果）。
   - 新增 `ReactionRemovalOutcome`、`PullRequestReacting.removeReaction` 与 `GitHubReactionTarget.isTrustedRecord`：删除前严格重校验协议、主机（不区分大小写）、端口、无 userinfo/query/fragment/`%`、正整数 `reactionID` 以及本 PR / 仓库评论 `reactions` 路径，不可信记录直接返回 `.invalidRecord` 且绝不发请求；仅网络/5xx/无 token 返回 `.retryLater` 保留记录，204/404/401/403/无效记录均清掉记录。

@@ -302,14 +302,14 @@ public struct AgentSessionRunner: Sendable {
         }
     }
 
-    /// 面向 Lody 侧边栏优化的精简会话标题：归属到项目下时去掉冗余前缀，一眼看到 `CR #编号 标题`
+    /// 面向 Lody 侧边栏优化的精简会话标题：归属到项目下时去掉冗余前缀，一眼看到 `🔍 #编号 标题`
     public static func formatLodySessionTitle(
         item: CollaborationItem,
         hasDedicatedProject: Bool
     ) -> String {
         let cleanTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let ref = item.externalRef.trimmingCharacters(in: .whitespacesAndNewlines)
-        let prefix = (item.itemKind == .pullRequest) ? "CR" : item.itemKind.shortLabel
+        let prefix = (item.itemKind == .pullRequest) ? "🔍" : item.itemKind.shortLabel
         if hasDedicatedProject {
             return ref.isEmpty ? "\(prefix) \(cleanTitle)" : "\(prefix) \(ref) \(cleanTitle)"
         }
