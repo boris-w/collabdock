@@ -424,7 +424,8 @@ public struct LodyBackend: ExecutionBackend, SessionCancelling {
     ) -> String {
         AgentSessionRunner.formatLodySessionTitle(
             item: item,
-            hasDedicatedProject: hasDedicatedProject
+            hasDedicatedProject: hasDedicatedProject,
+            prefix: config.sessionTitlePrefix
         )
     }
 

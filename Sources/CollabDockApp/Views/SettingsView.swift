@@ -593,6 +593,39 @@ public struct SettingsView: View {
                     )
                 }
 
+                let sanitizedPrefix = LodyConfig.sanitizedSessionTitlePrefix(coordinator.settings.lodyConfig.sessionTitlePrefix)
+                let previewTitle = sanitizedPrefix.isEmpty
+                    ? "#4862 ci: run the postgres tests in parallel"
+                    : "\(sanitizedPrefix) #4862 ci: run the postgres tests in parallel"
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        Text(L("Session Title Prefix"))
+                        Spacer()
+                        TextField(
+                            "",
+                            text: $coordinator.settings.lodyConfig.sessionTitlePrefix,
+                            prompt: Text(LodyConfig.defaultSessionTitlePrefix)
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(width: 84)
+                        Text(previewTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
+                            .frame(maxWidth: 230, alignment: .leading)
+                    }
+                    Text(L("Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         if coordinator.isRefreshingLodyCatalog {

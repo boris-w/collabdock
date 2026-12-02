@@ -302,22 +302,35 @@ public struct AgentSessionRunner: Sendable {
         }
     }
 
-    /// 面向 Lody 侧边栏优化的精简会话标题：归属到项目下时去掉冗余前缀，一眼看到 `🔍 #编号 标题`
+    /// 面向 Lody 侧边栏优化的精简会话标题：PR 默认带可自定义前缀（默认 `🐱`），归属到项目下时去掉冗余仓库名
     public static func formatLodySessionTitle(
         item: CollaborationItem,
-        hasDedicatedProject: Bool
+        hasDedicatedProject: Bool,
+        prefix: String = LodyConfig.defaultSessionTitlePrefix
     ) -> String {
         let cleanTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let ref = item.externalRef.trimmingCharacters(in: .whitespacesAndNewlines)
-        let prefix = (item.itemKind == .pullRequest) ? "🔍" : item.itemKind.shortLabel
-        if hasDedicatedProject {
-            return ref.isEmpty ? "\(prefix) \(cleanTitle)" : "\(prefix) \(ref) \(cleanTitle)"
+        let effectivePrefix: String = (item.itemKind == .pullRequest)
+            ? LodyConfig.sanitizedSessionTitlePrefix(prefix)
+            : item.itemKind.shortLabel
+
+        var parts: [String] = []
+        if !effectivePrefix.isEmpty {
+            parts.append(effectivePrefix)
         }
-        let shortScope = item.scope.split(separator: "/").last.map(String.init) ?? item.scope
-        if ref.isEmpty {
-            return "\(prefix) \(shortScope) \(cleanTitle)"
+        if !hasDedicatedProject {
+            let shortScope = item.scope.split(separator: "/").last.map(String.init) ?? item.scope
+            if !shortScope.isEmpty {
+                parts.append(shortScope)
+            }
         }
-        return "\(prefix) \(shortScope) \(ref) \(cleanTitle)"
+        if !ref.isEmpty {
+            parts.append(ref)
+        }
+        if !cleanTitle.isEmpty {
+            parts.append(cleanTitle)
+        }
+        return parts.joined(separator: " ")
     }
 
     /// 统一解析 Lody 可执行路径（优先全局 `lody`，缺失时自动无感回退 `npx -y lody`，不受冷启动环境未就绪影响）

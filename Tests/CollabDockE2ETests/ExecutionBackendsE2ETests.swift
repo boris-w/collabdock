@@ -186,7 +186,7 @@ struct ExecutionBackendsE2ETests {
         #expect(fake.value(after: "--local-project") == "lp-1")
         #expect(fake.argv.contains("--worktree"))
         #expect(fake.value(after: "--branch") == "feat/cache")
-        #expect(fake.value(after: "--title") == "🔍 #7 feat: add ttl")
+        #expect(fake.value(after: "--title") == "🐱 #7 feat: add ttl")
         #expect(fake.argv.last == TaskPreset.defaultTemplate(for: .firstReview, language: CoreL10n.currentLanguage)
             .replacingOccurrences(of: "{{pr_url}}", with: request.item.url.absoluteString),
             "the message is exactly the rendered template")
@@ -226,7 +226,7 @@ struct ExecutionBackendsE2ETests {
 
         #expect(backend.sessionDeepLink(for: handle) == URL(string: "lody://session/s-1?workspace=ws-1"))
         #expect(backend.resumeShellCommand(for: handle) == "open 'lody://session/s-1?workspace=ws-1'")
-        #expect(backend.formatSessionTitle(for: lodyItem(), hasDedicatedProject: true) == "🔍 #7 feat: add ttl")
-        #expect(backend.formatSessionTitle(for: lodyItem(), hasDedicatedProject: false) == "🔍 backend #7 feat: add ttl")
+        #expect(backend.formatSessionTitle(for: lodyItem(), hasDedicatedProject: true) == "🐱 #7 feat: add ttl")
+        #expect(backend.formatSessionTitle(for: lodyItem(), hasDedicatedProject: false) == "🐱 backend #7 feat: add ttl")
     }
 }
