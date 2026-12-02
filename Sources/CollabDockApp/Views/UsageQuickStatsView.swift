@@ -62,9 +62,8 @@ struct UsageQuickStatsView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CDPlainButtonStyle())
 
             Spacer()
 
@@ -104,7 +103,7 @@ struct UsageQuickStatsView: View {
                                 in: Capsule()
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CDPlainButtonStyle())
                 }
             }
             .padding(2)
@@ -122,7 +121,7 @@ struct UsageQuickStatsView: View {
                     .padding(.vertical, 3)
                     .background(CDTheme.subtleSurface(for: scheme), in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CDPlainButtonStyle())
             .help(L("Switch estimated cost currency (USD / CNY)"))
         }
     }
@@ -336,7 +335,7 @@ struct UsageQuickStatsView: View {
                         .padding(.vertical, 2)
                         .background(CDTheme.statusAmber.opacity(0.14), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CDPlainButtonStyle())
                 .help(L("Includes Developer Mode sample stats (click to clear; real SQLite data is untouched)"))
             } else if report.pendingSyncLodyCount > 0 {
                 Text(L("%lld Lody sessions pending sync", report.pendingSyncLodyCount))
@@ -361,7 +360,7 @@ struct UsageQuickStatsView: View {
                 }
                 .foregroundStyle(.primary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CDPlainButtonStyle())
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

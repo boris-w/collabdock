@@ -152,6 +152,18 @@ struct CDInsetCard<Content: View>: View {
     }
 }
 
+/// 无系统按钮样式、且整块 frame（含 padding 与透明区域）都可点击的按钮样式。
+/// 替代 `.buttonStyle(.plain)`（后者只对实际绘制出来的像素做 hit-test，透明背景或字缝容易点不到）。
+public struct CDPlainButtonStyle: ButtonStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
+    }
+}
+
 struct CDHoverIconButton: View {
     let systemImage: String
     let helpText: String
@@ -172,7 +184,7 @@ struct CDHoverIconButton: View {
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CDPlainButtonStyle())
         .onHover { isHovering = $0 }
         .help(helpText)
     }
@@ -212,7 +224,7 @@ struct CDPillButton: View {
                     .strokeBorder(CDTheme.hairlineBorder(for: scheme), lineWidth: 0.7)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CDPlainButtonStyle())
         .onHover { isHovering = $0 }
     }
 }
@@ -242,7 +254,7 @@ struct CDPrimaryActionButton: View {
                 in: Capsule()
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CDPlainButtonStyle())
         .onHover { isHovering = $0 }
     }
 }
