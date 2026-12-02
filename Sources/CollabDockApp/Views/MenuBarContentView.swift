@@ -186,15 +186,17 @@ public struct MenuBarContentView: View {
                         submitImportPR()
                     }
 
-                Button(isImportingPR ? "..." : L("Import")) {
+                Button {
                     submitImportPR()
+                } label: {
+                    Text(isImportingPR ? "..." : L("Import"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(CDTheme.primaryCTAText(for: scheme))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(CDTheme.primaryCTAFill(for: scheme), in: Capsule())
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(CDTheme.primaryCTAText(for: scheme))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(CDTheme.primaryCTAFill(for: scheme), in: Capsule())
+                .buttonStyle(CDPlainButtonStyle())
                 .disabled(isImportingPR || importPRInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if let err = importPRError {
@@ -264,7 +266,7 @@ public struct MenuBarContentView: View {
                 y: 1
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CDPlainButtonStyle())
     }
 
     /// 多平台来源过滤胶囊（仅当收件箱同时存在多个平台时显现，保持单平台极简）
@@ -307,7 +309,7 @@ public struct MenuBarContentView: View {
                     .strokeBorder(isSelected ? CDTheme.hairlineBorder(for: scheme) : .clear, lineWidth: 0.5)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CDPlainButtonStyle())
     }
 
     // MARK: - 收件箱内容（邮件式管理：运行中 / 失败待重试 / 待确认 / 待审草稿）
@@ -474,14 +476,16 @@ public struct MenuBarContentView: View {
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
                     Spacer()
-                    Button(L("Clear Done")) {
+                    Button {
                         withAnimation(.snappy(duration: 0.18)) {
                             coordinator.clearCompletedItems()
                         }
+                    } label: {
+                        Text(L("Clear Done"))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .buttonStyle(CDPlainButtonStyle())
                     .help(L("Clear completed list (keeps local usage stats)"))
                 }
                 .padding(.horizontal, 4)
@@ -524,20 +528,22 @@ public struct MenuBarContentView: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button(paused ? L("Resume") : L("Pause")) {
+                    Button {
                         withAnimation(.snappy(duration: 0.14)) {
                             coordinator.toggleAutoStartPause()
                         }
+                    } label: {
+                        Text(paused ? L("Resume") : L("Pause"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(paused ? CDTheme.statusGreen : CDTheme.statusAmber)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                (paused ? CDTheme.statusGreen : CDTheme.statusAmber).opacity(0.12),
+                                in: Capsule()
+                            )
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(paused ? CDTheme.statusGreen : CDTheme.statusAmber)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(
-                        (paused ? CDTheme.statusGreen : CDTheme.statusAmber).opacity(0.12),
-                        in: Capsule()
-                    )
+                    .buttonStyle(CDPlainButtonStyle())
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -605,9 +611,8 @@ public struct MenuBarContentView: View {
                             .lineLimit(1)
                     }
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CDPlainButtonStyle())
             .help(coordinator.isPaused ? L("Click to resume auto-polling") : L("Click to pause auto-polling"))
 
             Spacer()
@@ -624,16 +629,18 @@ public struct MenuBarContentView: View {
                         .padding(.vertical, 1.5)
                         .background(CDTheme.statusAmber.opacity(0.14), in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CDPlainButtonStyle())
                 .help(L("Developer mode enabled (click to manage in Settings)"))
             }
 
-            Button(L("Quit")) {
+            Button {
                 NSApp.terminate(nil)
+            } label: {
+                Text(L("Quit"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.secondary)
+            .buttonStyle(CDPlainButtonStyle())
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7.5)

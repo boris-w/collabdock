@@ -262,9 +262,8 @@ struct TaskDetailView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CDPlainButtonStyle())
 
             Spacer()
 
@@ -446,7 +445,7 @@ struct TaskDetailView: View {
                             in: Capsule()
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CDPlainButtonStyle())
             }
 
             HStack(spacing: 6) {
@@ -490,7 +489,7 @@ struct TaskDetailView: View {
                                 )
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CDPlainButtonStyle())
                 }
             }
         }
@@ -620,7 +619,7 @@ struct TaskDetailView: View {
                                             .strokeBorder(selected ? CDTheme.hairlineBorder(for: scheme) : .clear, lineWidth: 0.5)
                                     )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CDPlainButtonStyle())
                         }
                     }
                     .padding(2)
@@ -774,8 +773,9 @@ struct TaskDetailView: View {
                     CDTheme.subtleSurface(for: scheme),
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CDPlainButtonStyle())
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
@@ -800,7 +800,7 @@ struct TaskDetailView: View {
                     }
                     .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CDPlainButtonStyle())
 
                 Spacer()
 
@@ -817,7 +817,7 @@ struct TaskDetailView: View {
                     }
                     .foregroundStyle(showPromptPreview ? Color.accentColor : Color.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CDPlainButtonStyle())
             }
 
             if showExtraInstructions {
@@ -868,15 +868,17 @@ struct TaskDetailView: View {
 
     private var bottomActionBar: some View {
         HStack(spacing: 8) {
-            Button(L("Dismiss")) {
+            Button {
                 coordinator.dismissItem(id: item.id)
                 onBack()
+            } label: {
+                Text(L("Dismiss"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
             }
-            .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .buttonStyle(CDPlainButtonStyle())
 
             Spacer()
 

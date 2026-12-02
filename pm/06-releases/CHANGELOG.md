@@ -18,6 +18,9 @@
   - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
 
 ### Fixed
+- **修复「收件箱 / 已完成」切换、确认卡片强度分段、用量范围切换等按钮透明留白处点不到的问题** (`PR #29`)：
+  - 在 `DesignSystem.swift` 新增 `CDPlainButtonStyle`（保留 `.plain` 无系统边框外观，给 label 应用 `.contentShape(Rectangle())` 并附带轻微按下透明度反馈），让整块 frame（含 padding 与透明背景区域）均可点击。
+  - 将 App 中全部 `.buttonStyle(.plain)` 替换为 `CDPlainButtonStyle()`，并将 `Import`、`Resume`/`Pause`、`Dismiss` 等按钮原本位于按钮外部的 padding/胶囊背景移入 `label` 内部，保持外观不变的同时扩大热区至完整视觉范围。
 - **恢复 Lody 会话模式选择器，默认「跟随 Agent 默认」且不再静默回退到 Plan / 只读模式** (`PR #26`)：
   - `AgentCommandBuilder.resolvedLodyMode` 移除 `readOnlyModeID` / `sandboxPolicy == .readOnly` 兜底：模式为 `nil`、空字符串或 `__agent_default__` 时在 `lody session create` 与 `lody session chat` 中均不传 `--mode`，由 Lody 按 agent 自身默认模式运行；仅在显式选择模式时传参。
   - `AppCoordinator.preferredLodyMode(forAgentConfig:)` 仅在存在且该 agent 仍支持已存模式时返回，否则返回 `__agent_default__`（移除 `readOnlyModeID → plan → read-only → 首项` 兜底链）；新增 `lodyModeOptions(for:)` / `lodyModeOptions(forAgentConfig:)`，首项为「跟随 Agent 默认 / Follow Agent Default」后接生效 agent 目录模式并去重（续聊原会话使用上一轮 agent）；新审查确认运行时保存所选模式（含 `__agent_default__`），续聊复审不修改偏好。
