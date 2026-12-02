@@ -223,6 +223,9 @@ public struct TeamPreset: Codable, Hashable, Sendable {
 
 /// Lody.ai 工作区与会话派发配置（关联 REQ-014, ADR-007, ITER-009）
 public struct LodyConfig: Codable, Hashable, Sendable {
+    /// PR 审查 Lody 会话标题的默认前缀（留空表示不加前缀）
+    public static let defaultSessionTitlePrefix = "🐱"
+
     /// 目标 Lody Workspace 名称或 ID（留空使用当前默认 Workspace）
     public var workspace: String
     /// 默认 Lody agent-config 的 ID 或名称（如真实 UUID / "Antigravity" / "Claude Code"；"default" 表示省略参数）
@@ -235,6 +238,8 @@ public struct LodyConfig: Codable, Hashable, Sendable {
     public var preferNPXFallback: Bool
     /// 对关联 GitHub 仓库的任务，优先传 `--repo` 交由 Lody 原生隔离 Worktree 管理
     public var useLodyWorktree: Bool
+    /// 新建 PR 审查 Lody 会话标题的自定义前缀（默认 `🐱`，留空表示不加前缀）
+    public var sessionTitlePrefix: String
 
     public init(
         workspace: String = "",
@@ -242,7 +247,8 @@ public struct LodyConfig: Codable, Hashable, Sendable {
         defaultModelByAgentConfig: [String: String] = [:],
         defaultModeByAgentConfig: [String: String] = [:],
         preferNPXFallback: Bool = true,
-        useLodyWorktree: Bool = true
+        useLodyWorktree: Bool = true,
+        sessionTitlePrefix: String = LodyConfig.defaultSessionTitlePrefix
     ) {
         self.workspace = workspace
         self.defaultAgentConfig = defaultAgentConfig
@@ -250,10 +256,27 @@ public struct LodyConfig: Codable, Hashable, Sendable {
         self.defaultModeByAgentConfig = defaultModeByAgentConfig
         self.preferNPXFallback = preferNPXFallback
         self.useLodyWorktree = useLodyWorktree
+        self.sessionTitlePrefix = sessionTitlePrefix
+    }
+
+    /// 清理会话标题前缀：去除控制字符（含换行）、去首尾空白，并按 `Character`（单个 emoji 计 1 字符）截断至最多 8 字符。
+    public static func sanitizedSessionTitlePrefix(_ raw: String) -> String {
+        let filteredScalars = raw.unicodeScalars.filter { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator:
+                return false
+            default:
+                return true
+            }
+        }
+        let cleaned = String(String.UnicodeScalarView(filteredScalars))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return "" }
+        return String(cleaned.prefix(8)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     enum CodingKeys: String, CodingKey {
-        case workspace, defaultAgentConfig, defaultModelByAgentConfig, defaultModeByAgentConfig, preferNPXFallback, useLodyWorktree
+        case workspace, defaultAgentConfig, defaultModelByAgentConfig, defaultModeByAgentConfig, preferNPXFallback, useLodyWorktree, sessionTitlePrefix
     }
 
     public init(from decoder: Decoder) throws {
@@ -265,6 +288,7 @@ public struct LodyConfig: Codable, Hashable, Sendable {
         self.defaultModeByAgentConfig = (try? c.decodeIfPresent([String: String].self, forKey: .defaultModeByAgentConfig)) ?? fallback.defaultModeByAgentConfig
         self.preferNPXFallback = (try? c.decodeIfPresent(Bool.self, forKey: .preferNPXFallback)) ?? fallback.preferNPXFallback
         self.useLodyWorktree = (try? c.decodeIfPresent(Bool.self, forKey: .useLodyWorktree)) ?? fallback.useLodyWorktree
+        self.sessionTitlePrefix = (try? c.decodeIfPresent(String.self, forKey: .sessionTitlePrefix)) ?? fallback.sessionTitlePrefix
     }
 }
 

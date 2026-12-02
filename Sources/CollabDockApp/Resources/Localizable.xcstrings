@@ -4507,6 +4507,23 @@
         }
       }
     },
+    "Session Title Prefix": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session Title Prefix"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话标题前缀"
+          }
+        }
+      }
+    },
     "Settings (⌘,)": {
       "extractionState": "manual",
       "localizations": {
@@ -4520,6 +4537,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "偏好设置 (⌘,)"
+          }
+        }
+      }
+    },
+    "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示在 Lody 侧边栏新建 PR 审查会话标题开头（最多 8 个字符），留空表示不加前缀。"
           }
         }
       }

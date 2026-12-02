@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### Changed
+- **Lody 审查会话标题前缀改为可自定义，默认 `🐱`** (`PR #28`)：
+  - `LodyConfig` 新增持久化字段 `sessionTitlePrefix`（默认 `LodyConfig.defaultSessionTitlePrefix` = `"🐱"`；旧配置平滑回退为 `🐱`，显式留空保留为空表示不加前缀）与 `sanitizedSessionTitlePrefix(_:)`（去首尾空白与控制字符/换行，按 `Character` 最多 8 字符，单个 emoji 计 1 字符）。
+  - `AgentSessionRunner.formatLodySessionTitle(item:hasDedicatedProject:prefix:)` 默认前缀改为 `🐱` 并清理输入（为空时不加前缀且不留前导空格）；`LodyBackend` 使用 `config.sessionTitlePrefix` 命名新会话。
+  - 「设置 → Lody」新增「会话标题前缀 / Session Title Prefix」输入框（占位符 `🐱`）与实时预览，并更新中英文截图。
 - **Lody 审查会话标题前缀由 `CR` 改为 `🔍`** (`PR #27`)：
   - `AgentSessionRunner.formatLodySessionTitle` 为 PR 条目生成 `🔍 #<编号> <标题>`（独立归属到仓库 Lody 项目时）或 `🔍 <仓库短名> #<编号> <标题>`，方便在 Lody 侧边栏一眼与普通会话区分；非 PR 条目保持原有前缀，已有会话不改名。
 - **👀 语义收紧为「审查进行中」：你的回应发到 GitHub、停止审查或卡片结束后精准撤掉 CollabDock 加的 👀** (`PR #24`, `ADR-010`)：
