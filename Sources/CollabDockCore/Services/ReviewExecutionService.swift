@@ -202,9 +202,16 @@ public struct ReviewExecutionService: Sendable {
         }
 
         // 3. 记录用量并落盘
+        let fellBackToNewSession = runResult.fellBackToNewSession
+        let continuedExistingSession = isResumingSameLody && !fellBackToNewSession
+        var recordedPlan = plan
+        if fellBackToNewSession {
+            recordedPlan.continuityMode = .freshSessionIncremental
+        }
+
         let runRecord = makeUsageRun(
             request: request,
-            plan: plan,
+            plan: recordedPlan,
             result: runResult
         )
         try await persist(.upsertUsageRun) { try await store.upsertUsageRun(runRecord) }
@@ -220,9 +227,14 @@ public struct ReviewExecutionService: Sendable {
         dispatched.dispatchedLodyAgentConfig = Self.normalizedDispatchedValue(plan.lodyAgentConfig)
         dispatched.dispatchedModel = Self.normalizedDispatchedValue(plan.model)
 
-        let summaryText = isResumingSameLody
-            ? CoreL10n.format("Sent round %lld incremental re-review to the existing Lody session; analyzing in background...", item.reviewRound)
-            : CoreL10n.string("Lody is reviewing in the background. Click \"Open Lody\" anytime to view live progress.")
+        let summaryText: String
+        if fellBackToNewSession {
+            summaryText = CoreL10n.string("The previous Lody session could not be restored; started a new Lody session.")
+        } else if continuedExistingSession {
+            summaryText = CoreL10n.format("Sent round %lld incremental re-review to the existing Lody session; analyzing in background...", item.reviewRound)
+        } else {
+            summaryText = CoreL10n.string("Lody is reviewing in the background. Click \"Open Lody\" anytime to view live progress.")
+        }
         dispatched.executionOutput = .structuredReply(
             StructuredReplyResult(summary: summaryText, replyMarkdown: "")
         )
@@ -238,7 +250,7 @@ public struct ReviewExecutionService: Sendable {
         return .backgroundDispatched(
             item: dispatched,
             handle: runResult.sessionHandle,
-            continuedExistingSession: isResumingSameLody,
+            continuedExistingSession: continuedExistingSession,
             usageRuns: usageRuns
         )
     }

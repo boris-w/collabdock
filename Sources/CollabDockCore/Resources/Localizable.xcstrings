@@ -1090,6 +1090,40 @@
         }
       }
     },
+    "The previous Lody session could not be restored; started a new Lody session.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous Lody session could not be restored; started a new Lody session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Lody 会话无法恢复，已新开会话。"
+          }
+        }
+      }
+    },
+    "The previous Lody session is archived; restoring it...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous Lody session is archived; restoring it..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Lody 会话已归档，正在恢复…"
+          }
+        }
+      }
+    },
     "Ticket": {
       "extractionState": "manual",
       "localizations": {

@@ -18,6 +18,10 @@
   - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
 
 ### Fixed
+- **修复续聊已归档 Lody 会话直接失败的问题：自动先恢复再续聊，无法恢复时回退新开会话** (`PR #30`)：
+  - `LodyBackend.execute` 仅针对续聊原 Lody 会话（`continueSessionIncremental` 且上一轮 Lody 会话 ID 非空）先执行 `lody session show <id> --json [--workspace]`（容忍 JSON 前的非 JSON 传输日志行），检测到 `session.isArchived == true` 时提示「原 Lody 会话已归档，正在恢复…」并执行 `lody session restore <id> --json [--workspace]` 后再 `session chat`；若 `show` 失败或不可解析则不阻塞、照常 `chat`；若 `chat` 仍报 `"archived"` 则仅重试一次 `restore` + `chat`（绝不死循环）。
+  - 恢复失败时改用复审模板（`.freshSessionIncremental`）新开 Lody 会话并在 `AgentRunResult.fellBackToNewSession` 标记为 `true`，不沿用旧会话 ID；所有子命令均显式传会话 ID、在中性临时目录启动、剥离宿主敏感环境变量并提取 JSON 错误。
+  - `ReviewExecutionService` 在回退新开会话时将结果标记为非续聊、卡片摘要写为「原 Lody 会话无法恢复，已新开会话。」、用量记录记为 `.freshSessionIncremental` 并持久化新会话句柄。
 - **修复「收件箱 / 已完成」切换、确认卡片强度分段、用量范围切换等按钮透明留白处点不到的问题** (`PR #29`)：
   - 在 `DesignSystem.swift` 新增 `CDPlainButtonStyle`（保留 `.plain` 无系统边框外观，给 label 应用 `.contentShape(Rectangle())` 并附带轻微按下透明度反馈），让整块 frame（含 padding 与透明背景区域）均可点击。
   - 将 App 中全部 `.buttonStyle(.plain)` 替换为 `CDPlainButtonStyle()`，并将 `Import`、`Resume`/`Pause`、`Dismiss` 等按钮原本位于按钮外部的 padding/胶囊背景移入 `label` 内部，保持外观不变的同时扩大热区至完整视觉范围。
