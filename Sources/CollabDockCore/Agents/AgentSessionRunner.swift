@@ -7,6 +7,8 @@ public struct AgentRunResult: Sendable {
     public let wasBackgroundDispatched: Bool
     public let usage: AgentUsageMetrics?
     public let durationSeconds: Double
+    /// 续聊原 Lody 会话因已归档且恢复失败而回退为新开会话时为 `true`
+    public let fellBackToNewSession: Bool
 
     public init(
         output: ExecutionOutput?,
@@ -14,7 +16,8 @@ public struct AgentRunResult: Sendable {
         rawOutputText: String,
         wasBackgroundDispatched: Bool = false,
         usage: AgentUsageMetrics? = nil,
-        durationSeconds: Double = 0
+        durationSeconds: Double = 0,
+        fellBackToNewSession: Bool = false
     ) {
         self.output = output
         self.sessionHandle = sessionHandle
@@ -22,6 +25,7 @@ public struct AgentRunResult: Sendable {
         self.wasBackgroundDispatched = wasBackgroundDispatched
         self.usage = usage
         self.durationSeconds = durationSeconds
+        self.fellBackToNewSession = fellBackToNewSession
     }
 }
 

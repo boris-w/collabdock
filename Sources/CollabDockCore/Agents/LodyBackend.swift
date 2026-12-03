@@ -164,6 +164,160 @@ public struct LodyBackend: ExecutionBackend, SessionCancelling {
         _ request: AgentRunRequest,
         onProgress: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> AgentRunResult {
+        let sanitizedEnv = AgentSessionRunner.sanitizedEnvironment(from: request.environment)
+
+        if let resumeSessionID = continuableSessionID(for: request) {
+            return try await executeContinuedSession(
+                request,
+                sessionID: resumeSessionID,
+                sanitizedEnv: sanitizedEnv,
+                onProgress: onProgress
+            )
+        }
+
+        return try await dispatchSession(
+            request,
+            sanitizedEnv: sanitizedEnv,
+            fellBackToNewSession: false,
+            onProgress: onProgress
+        )
+    }
+
+    /// 取消远端正在运行的一轮 Lody 会话（`lody session cancel <sessionId> --json [--workspace <ws>]`）
+    /// 安全约束：会话 ID 为空/空白时直接抛错且绝不启动 lody（避免 lody 回退读取 `LODY_SESSION_ID` 环境变量）
+    public func cancelSession(
+        _ handle: AgentSessionHandle,
+        environment: EnvironmentSnapshot?
+    ) async throws {
+        let sessionID = handle.sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sessionID.isEmpty else {
+            throw AgentRunnerError.processFailed(
+                exitCode: 1,
+                stderr: CoreL10n.string("Missing Lody session ID; cannot cancel session.")
+            )
+        }
+
+        let sanitizedEnv = AgentSessionRunner.sanitizedEnvironment(from: environment)
+        let execResult = try await runSessionSubcommand(
+            "cancel",
+            sessionID: sessionID,
+            environment: environment,
+            sanitizedEnv: sanitizedEnv,
+            cancellationToken: ProcessCancellationToken()
+        )
+        guard execResult.exitCode == 0 else {
+            let detail = AgentSessionRunner.extractFailureMessage(
+                stderr: execResult.stderr,
+                stdout: execResult.stdout,
+                engine: .lody
+            )
+            throw AgentRunnerError.processFailed(exitCode: execResult.exitCode, stderr: detail)
+        }
+    }
+
+    private func continuableSessionID(for request: AgentRunRequest) -> String? {
+        guard request.plan.continuityMode == .continueSessionIncremental,
+              let prev = request.plan.previousReview,
+              prev.engine == .lody,
+              let sid = prev.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !sid.isEmpty else {
+            return nil
+        }
+        return sid
+    }
+
+    private func executeContinuedSession(
+        _ request: AgentRunRequest,
+        sessionID: String,
+        sanitizedEnv: [String: String],
+        onProgress: @escaping @Sendable (String) -> Void
+    ) async throws -> AgentRunResult {
+        var attemptedRestore = false
+
+        if let isArchived = try await fetchSessionArchivedState(
+            sessionID: sessionID,
+            environment: request.environment,
+            sanitizedEnv: sanitizedEnv,
+            cancellationToken: request.cancellationToken
+        ), isArchived {
+            attemptedRestore = true
+            onProgress(CoreL10n.string("The previous Lody session is archived; restoring it..."))
+            let restored = try await restoreSession(
+                sessionID: sessionID,
+                environment: request.environment,
+                sanitizedEnv: sanitizedEnv,
+                cancellationToken: request.cancellationToken
+            )
+            if !restored {
+                return try await dispatchFallbackNewSession(
+                    for: request,
+                    sanitizedEnv: sanitizedEnv,
+                    onProgress: onProgress
+                )
+            }
+        }
+
+        do {
+            return try await dispatchSession(
+                request,
+                sanitizedEnv: sanitizedEnv,
+                fellBackToNewSession: false,
+                onProgress: onProgress
+            )
+        } catch let error as AgentRunnerError where !attemptedRestore && Self.isArchivedSessionError(error) {
+            attemptedRestore = true
+            onProgress(CoreL10n.string("The previous Lody session is archived; restoring it..."))
+            let restored = try await restoreSession(
+                sessionID: sessionID,
+                environment: request.environment,
+                sanitizedEnv: sanitizedEnv,
+                cancellationToken: request.cancellationToken
+            )
+            if !restored {
+                return try await dispatchFallbackNewSession(
+                    for: request,
+                    sanitizedEnv: sanitizedEnv,
+                    onProgress: onProgress
+                )
+            }
+            return try await dispatchSession(
+                request,
+                sanitizedEnv: sanitizedEnv,
+                fellBackToNewSession: false,
+                onProgress: onProgress
+            )
+        }
+    }
+
+    private func dispatchFallbackNewSession(
+        for request: AgentRunRequest,
+        sanitizedEnv: [String: String],
+        onProgress: @escaping @Sendable (String) -> Void
+    ) async throws -> AgentRunResult {
+        var fallbackPlan = request.plan
+        fallbackPlan.continuityMode = .freshSessionIncremental
+        let fallbackRequest = AgentRunRequest(
+            item: request.item,
+            plan: fallbackPlan,
+            preset: request.preset,
+            workspace: request.workspace,
+            environment: request.environment,
+            cancellationToken: request.cancellationToken
+        )
+        return try await dispatchSession(
+            fallbackRequest,
+            sanitizedEnv: sanitizedEnv,
+            fellBackToNewSession: true,
+            onProgress: onProgress
+        )
+    }
+
+    private func dispatchSession(
+        _ request: AgentRunRequest,
+        sanitizedEnv: [String: String],
+        fellBackToNewSession: Bool,
+        onProgress: @escaping @Sendable (String) -> Void
+    ) async throws -> AgentRunResult {
         let prompt = commandBuilder.buildPrompt(
             item: request.item,
             preset: request.preset,
@@ -177,7 +331,6 @@ public struct LodyBackend: ExecutionBackend, SessionCancelling {
             prompt: prompt
         )
 
-        let sanitizedEnv = AgentSessionRunner.sanitizedEnvironment(from: request.environment)
         onProgress(CoreL10n.format("Starting %@ (%@)...", AgentEngine.lody.displayName, request.plan.model))
 
         let startedAt = Date()
@@ -205,22 +358,101 @@ public struct LodyBackend: ExecutionBackend, SessionCancelling {
             usage: execResult.usage,
             durationSeconds: elapsedSeconds
         )
-        return try parseResult(raw, for: request)
+        let parsed = try parseResult(raw, for: request)
+        guard fellBackToNewSession else {
+            return parsed
+        }
+        return AgentRunResult(
+            output: parsed.output,
+            sessionHandle: parsed.sessionHandle,
+            rawOutputText: parsed.rawOutputText,
+            wasBackgroundDispatched: parsed.wasBackgroundDispatched,
+            usage: parsed.usage,
+            durationSeconds: parsed.durationSeconds,
+            fellBackToNewSession: true
+        )
     }
 
-    /// 取消远端正在运行的一轮 Lody 会话（`lody session cancel <sessionId> --json [--workspace <ws>]`）
-    /// 安全约束：会话 ID 为空/空白时直接抛错且绝不启动 lody（避免 lody 回退读取 `LODY_SESSION_ID` 环境变量）
-    public func cancelSession(
-        _ handle: AgentSessionHandle,
-        environment: EnvironmentSnapshot?
-    ) async throws {
-        let sessionID = handle.sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !sessionID.isEmpty else {
-            throw AgentRunnerError.processFailed(
-                exitCode: 1,
-                stderr: CoreL10n.string("Missing Lody session ID; cannot cancel session.")
-            )
+    private func fetchSessionArchivedState(
+        sessionID: String,
+        environment: EnvironmentSnapshot?,
+        sanitizedEnv: [String: String],
+        cancellationToken: ProcessCancellationToken
+    ) async throws -> Bool? {
+        if cancellationToken.isCancelled {
+            throw AgentRunnerError.cancelled
         }
+        let execResult: AgentSessionRunner.StreamExecResult
+        do {
+            execResult = try await runSessionSubcommand(
+                "show",
+                sessionID: sessionID,
+                environment: environment,
+                sanitizedEnv: sanitizedEnv,
+                cancellationToken: cancellationToken
+            )
+        } catch {
+            if cancellationToken.isCancelled {
+                throw AgentRunnerError.cancelled
+            }
+            return nil
+        }
+        if cancellationToken.isCancelled {
+            throw AgentRunnerError.cancelled
+        }
+        guard execResult.exitCode == 0 else {
+            return nil
+        }
+        return Self.parseSessionArchivedFlag(from: execResult.stdout)
+    }
+
+    private func restoreSession(
+        sessionID: String,
+        environment: EnvironmentSnapshot?,
+        sanitizedEnv: [String: String],
+        cancellationToken: ProcessCancellationToken
+    ) async throws -> Bool {
+        if cancellationToken.isCancelled {
+            throw AgentRunnerError.cancelled
+        }
+        let execResult: AgentSessionRunner.StreamExecResult
+        do {
+            execResult = try await runSessionSubcommand(
+                "restore",
+                sessionID: sessionID,
+                environment: environment,
+                sanitizedEnv: sanitizedEnv,
+                cancellationToken: cancellationToken
+            )
+        } catch {
+            if cancellationToken.isCancelled {
+                throw AgentRunnerError.cancelled
+            }
+            return false
+        }
+        if cancellationToken.isCancelled {
+            throw AgentRunnerError.cancelled
+        }
+        guard execResult.exitCode == 0 else {
+            return false
+        }
+        if let root = Self.extractJSONObject(from: execResult.stdout),
+           let ok = root["ok"] as? Bool,
+           ok == false {
+            return false
+        }
+        return true
+    }
+
+    private func runSessionSubcommand(
+        _ subcommand: String,
+        sessionID: String,
+        environment: EnvironmentSnapshot?,
+        sanitizedEnv: [String: String],
+        cancellationToken: ProcessCancellationToken
+    ) async throws -> AgentSessionRunner.StreamExecResult {
+        let trimmedID = sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
+        precondition(!trimmedID.isEmpty, "Lody session subcommands require an explicit non-empty session ID")
 
         let resolvedBinary = resolveBinary(environment: environment)
         let useNPX = resolvedBinary.usesNPXFallback || (resolvedBinary.executablePath?.hasSuffix("/npx") == true)
@@ -246,29 +478,66 @@ public struct LodyBackend: ExecutionBackend, SessionCancelling {
         if useNPX {
             args.append(contentsOf: ["-y", "lody@latest"])
         }
-        args.append(contentsOf: ["session", "cancel", sessionID, "--json"])
+        args.append(contentsOf: ["session", subcommand, trimmedID, "--json"])
         let ws = config.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
         if !ws.isEmpty {
             args.append(contentsOf: ["--workspace", ws])
         }
 
-        let sanitizedEnv = AgentSessionRunner.sanitizedEnvironment(from: environment)
-        let execResult = try await AgentSessionRunner.executeStreaming(
+        return try await AgentSessionRunner.executeStreaming(
             executablePath: finalExecutablePath,
             arguments: args,
             workingDirectory: temporaryWorkingDirectory,
             environment: sanitizedEnv,
-            cancellationToken: ProcessCancellationToken(),
+            cancellationToken: cancellationToken,
             onProgress: { _ in }
         )
-        guard execResult.exitCode == 0 else {
-            let detail = AgentSessionRunner.extractFailureMessage(
-                stderr: execResult.stderr,
-                stdout: execResult.stdout,
-                engine: .lody
-            )
-            throw AgentRunnerError.processFailed(exitCode: execResult.exitCode, stderr: detail)
+    }
+
+    private static func isArchivedSessionError(_ error: AgentRunnerError) -> Bool {
+        guard case .processFailed(_, let detail) = error else {
+            return false
         }
+        return detail.localizedCaseInsensitiveContains("archived")
+    }
+
+    static func parseSessionArchivedFlag(from stdout: String) -> Bool? {
+        guard let root = extractJSONObject(from: stdout) else {
+            return nil
+        }
+        if let ok = root["ok"] as? Bool, ok == false {
+            return nil
+        }
+        guard let session = root["session"] as? [String: Any] else {
+            return nil
+        }
+        return session["isArchived"] as? Bool
+    }
+
+    private static func extractJSONObject(from text: String) -> [String: Any]? {
+        let trimmedAll = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedAll.hasPrefix("{"),
+           let data = trimmedAll.data(using: .utf8),
+           let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            return obj
+        }
+        for rawLine in text.split(whereSeparator: \.isNewline).reversed() {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("{"), trimmed.hasSuffix("}"),
+                  let data = trimmed.data(using: .utf8),
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                continue
+            }
+            return obj
+        }
+        if let first = text.firstIndex(of: "{"), let last = text.lastIndex(of: "}"), first < last {
+            let slice = String(text[first...last])
+            if let data = slice.data(using: .utf8),
+               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                return obj
+            }
+        }
+        return nil
     }
 
     public func parseResult(
