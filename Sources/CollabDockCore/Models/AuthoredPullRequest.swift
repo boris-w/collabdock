@@ -126,6 +126,8 @@ public struct AuthoredPullRequest: Codable, Hashable, Identifiable, Sendable {
     /// - DISMISSED 不计入，只有 dismissed 的 reviewer 不出现；
     /// - 按该 reviewer 最近一次有效（非 dismissed）review 时间倒序排列，最新活动在前。
     public var reviewers: [AuthoredReview] {
+        guard !reviews.isEmpty else { return [] }
+
         struct Bucket {
             var latestActivityAt: Date
             var latestActivityIndex: Int
@@ -134,6 +136,7 @@ public struct AuthoredPullRequest: Codable, Hashable, Identifiable, Sendable {
         }
 
         var buckets: [String: Bucket] = [:]
+        buckets.reserveCapacity(reviews.count)
 
         for (idx, review) in reviews.enumerated() {
             guard review.state != .dismissed else { continue }
@@ -195,14 +198,30 @@ public struct AuthoredPullRequest: Codable, Hashable, Identifiable, Sendable {
             .map(\.review)
     }
 
+    /// 复用已算好的 `reviewers` 判定卡片分组，避免视图层重复聚合。
+    public func group(using resolvedReviewers: [AuthoredReview]) -> MyPRGroup {
+        let normalizedDecision = reviewDecision?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if normalizedDecision == "CHANGES_REQUESTED"
+            || resolvedReviewers.contains(where: { $0.state == .changesRequested }) {
+            return .changesRequested
+        }
+        if normalizedDecision == "APPROVED" {
+            return .approved
+        }
+        return .awaitingReview
+    }
+
     /// 卡片分组：
     /// - `changesRequested`：`reviewDecision == "CHANGES_REQUESTED"` 或任一 reviewer 的卡片结论为 `.changesRequested`；
     /// - `approved`：`reviewDecision == "APPROVED"`；
     /// - `awaitingReview`：其余情况。
     public var group: MyPRGroup {
         let normalizedDecision = reviewDecision?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if normalizedDecision == "CHANGES_REQUESTED"
-            || reviewers.contains(where: { $0.state == .changesRequested }) {
+        if normalizedDecision == "CHANGES_REQUESTED" {
+            return .changesRequested
+        }
+        if reviews.contains(where: { $0.state == .changesRequested }),
+           reviewers.contains(where: { $0.state == .changesRequested }) {
             return .changesRequested
         }
         if normalizedDecision == "APPROVED" {
@@ -227,6 +246,18 @@ public struct MyPRSection: Equatable, Hashable, Identifiable, Sendable {
 
 /// 按固定分组与更新时间排序组装「我的 PR」列表
 public enum MyPRGrouping {
+    private static let formatterLock = NSLock()
+    private nonisolated(unsafe) static let isoFormatter: ISO8601DateFormatter = {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        return fmt
+    }()
+    private nonisolated(unsafe) static let fractionalISOFormatter: ISO8601DateFormatter = {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fmt
+    }()
+
     public static func sections(
         _ pullRequests: [AuthoredPullRequest],
         settings: MyPRSettings
@@ -243,31 +274,64 @@ public enum MyPRGrouping {
         }
         return MyPRGroup.allCases.compactMap { group in
             guard let list = byGroup[group], !list.isEmpty else { return nil }
-            let sorted = list.sorted { lhs, rhs in
-                if lhs.updatedAt != rhs.updatedAt {
-                    return isNewerTimestamp(lhs.updatedAt, than: rhs.updatedAt)
+            let sorted: [AuthoredPullRequest]
+            if list.count <= 1 {
+                sorted = list
+            } else if list.allSatisfy({ isCanonicalUTCISO8601($0.updatedAt) }) {
+                sorted = list.sorted { lhs, rhs in
+                    if lhs.updatedAt != rhs.updatedAt {
+                        return lhs.updatedAt > rhs.updatedAt
+                    }
+                    return lhs.id < rhs.id
                 }
-                return lhs.id < rhs.id
+            } else {
+                let keyed = list.map { (pr: $0, date: parseISO8601($0.updatedAt)) }
+                sorted = keyed.sorted { lhs, rhs in
+                    if lhs.pr.updatedAt != rhs.pr.updatedAt {
+                        if let d1 = lhs.date, let d2 = rhs.date, d1 != d2 {
+                            return d1 > d2
+                        }
+                        return lhs.pr.updatedAt > rhs.pr.updatedAt
+                    }
+                    return lhs.pr.id < rhs.pr.id
+                }.map(\.pr)
             }
             return MyPRSection(group: group, pullRequests: sorted)
         }
     }
 
-    private static func isNewerTimestamp(_ lhs: String, than rhs: String) -> Bool {
-        if let d1 = parseISO8601(lhs), let d2 = parseISO8601(rhs), d1 != d2 {
-            return d1 > d2
+    /// 标准 20 字符 UTC ISO-8601（如 `2026-12-07T07:42:00Z`）字典序与时间序完全等价，可直接比较，避免分配/加锁解析器。
+    private static func isCanonicalUTCISO8601(_ raw: String) -> Bool {
+        let utf8 = raw.utf8
+        guard utf8.count == 20 else { return false }
+        var iter = utf8.makeIterator()
+        @inline(__always)
+        func isDigit(_ b: UInt8?) -> Bool {
+            guard let b else { return false }
+            return b >= 0x30 && b <= 0x39
         }
-        return lhs > rhs
+        return isDigit(iter.next()) && isDigit(iter.next()) && isDigit(iter.next()) && isDigit(iter.next())
+            && iter.next() == 0x2D
+            && isDigit(iter.next()) && isDigit(iter.next())
+            && iter.next() == 0x2D
+            && isDigit(iter.next()) && isDigit(iter.next())
+            && iter.next() == 0x54
+            && isDigit(iter.next()) && isDigit(iter.next())
+            && iter.next() == 0x3A
+            && isDigit(iter.next()) && isDigit(iter.next())
+            && iter.next() == 0x3A
+            && isDigit(iter.next()) && isDigit(iter.next())
+            && iter.next() == 0x5A
     }
 
     private static func parseISO8601(_ raw: String) -> Date? {
         guard !raw.isEmpty else { return nil }
-        let fmt = ISO8601DateFormatter()
-        if let date = fmt.date(from: raw) {
-            return date
+        return formatterLock.withLock {
+            if let date = isoFormatter.date(from: raw) {
+                return date
+            }
+            return fractionalISOFormatter.date(from: raw)
         }
-        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fmt.date(from: raw)
     }
 }
 

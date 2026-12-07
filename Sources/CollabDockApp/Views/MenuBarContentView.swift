@@ -152,7 +152,13 @@ public struct MenuBarContentView: View {
             .frame(minHeight: 240, maxHeight: 460)
 
             CDHairlineDivider(leadingInset: 0)
-            footerBar
+            PopoverFooterBar(
+                coordinator: coordinator,
+                onOpenWorkspacesSettings: {
+                    coordinator.requestedSettingsTab = .workspaces
+                    openSettingsWindow()
+                }
+            )
         }
         .onAppear {
             Task {
@@ -316,16 +322,16 @@ public struct MenuBarContentView: View {
             .foregroundStyle(isSelected ? .primary : .secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(
-                isSelected ? CDTheme.selectedTileFill(for: scheme) : .clear,
-                in: Capsule()
-            )
-            .shadow(
-                color: (isSelected && scheme == .light) ? Color.black.opacity(0.06) : .clear,
-                radius: 2,
-                x: 0,
-                y: 1
-            )
+            .background {
+                if isSelected && scheme == .light {
+                    Capsule().fill(
+                        CDTheme.selectedTileFill(for: scheme)
+                            .shadow(.drop(color: Color.black.opacity(0.06), radius: 2, x: 0, y: 1))
+                    )
+                } else {
+                    Capsule().fill(isSelected ? CDTheme.selectedTileFill(for: scheme) : .clear)
+                }
+            }
         }
         .buttonStyle(CDPlainButtonStyle())
     }
@@ -591,7 +597,151 @@ public struct MenuBarContentView: View {
         }
     }
 
-    // MARK: - 极简底栏
+    private func sectionHeader(_ title: String, count: Int) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text("\(count)")
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
+            Spacer()
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func emptyStateView(icon: String, title: String, subtitle: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 24, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+            Text(subtitle)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(2)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 70)
+    }
+
+    private func statusLabel(_ status: CollaborationTaskStatus) -> String {
+        switch status {
+        case .draftReady: return L("Reviewed")
+        case .completed: return L("Done")
+        case .failed: return L("Failed")
+        case .dismissed: return L("Dismissed")
+        default: return status.rawValue
+        }
+    }
+
+    private func openSettingsWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        openSettings()
+    }
+}
+
+// MARK: - 独立底栏视图（隔离 isSyncing / isPaused / lastSyncError 观察粒度，避免轮询状态切换触发整个列表重算）
+
+private struct PopoverFooterBar: View {
+    @Bindable var coordinator: AppCoordinator
+    let onOpenWorkspacesSettings: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            autoStartStatusBar
+            HStack(spacing: 8) {
+                Button {
+                    coordinator.togglePause()
+                } label: {
+                    HStack(spacing: 6) {
+                        if coordinator.isSyncing {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text(L("Syncing..."))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else if let err = coordinator.lastSyncError {
+                            Circle()
+                                .fill(CDTheme.diffDeletion)
+                                .frame(width: 6, height: 6)
+                            Text(err)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else if coordinator.isPaused {
+                            Circle()
+                                .fill(CDTheme.statusAmber)
+                                .frame(width: 6, height: 6)
+                            Text(L("Polling paused"))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else if !coordinator.resolvedGitHubUsername.isEmpty {
+                            footerGitHubAvatar
+                            HStack(spacing: 4) {
+                                if let alias = coordinator.resolvedGitHubDisplayName {
+                                    Text(alias)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(.primary.opacity(0.88))
+                                    Text("@\(coordinator.resolvedGitHubUsername)")
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(.tertiary)
+                                } else {
+                                    Text("@\(coordinator.resolvedGitHubUsername)")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .lineLimit(1)
+                        } else {
+                            Circle()
+                                .fill(statusDotColor)
+                                .frame(width: 6, height: 6)
+                            Text(footerStatusText)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .buttonStyle(CDPlainButtonStyle())
+                .help(coordinator.isPaused ? L("Click to resume auto-polling") : L("Click to pause auto-polling"))
+
+                Spacer()
+
+                if coordinator.settings.developerModeEnabled {
+                    Button(action: onOpenWorkspacesSettings) {
+                        Text("DEV")
+                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(CDTheme.statusAmber)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(CDTheme.statusAmber.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(CDPlainButtonStyle())
+                    .help(L("Developer mode enabled (click to manage in Settings)"))
+                }
+
+                Button {
+                    NSApp.terminate(nil)
+                } label: {
+                    Text(L("Quit"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(CDPlainButtonStyle())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7.5)
+        }
+    }
 
     @ViewBuilder
     private var autoStartStatusBar: some View {
@@ -628,100 +778,6 @@ public struct MenuBarContentView: View {
                 .background(CDTheme.subtleSurface(for: scheme))
                 CDHairlineDivider(leadingInset: 0)
             }
-        }
-    }
-
-    private var footerBar: some View {
-        VStack(spacing: 0) {
-            autoStartStatusBar
-            HStack(spacing: 8) {
-            Button {
-                coordinator.togglePause()
-            } label: {
-                HStack(spacing: 6) {
-                    if coordinator.isSyncing {
-                        ProgressView()
-                            .controlSize(.mini)
-                        Text(L("Syncing..."))
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else if let err = coordinator.lastSyncError {
-                        Circle()
-                            .fill(CDTheme.diffDeletion)
-                            .frame(width: 6, height: 6)
-                        Text(err)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else if coordinator.isPaused {
-                        Circle()
-                            .fill(CDTheme.statusAmber)
-                            .frame(width: 6, height: 6)
-                        Text(L("Polling paused"))
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else if !coordinator.resolvedGitHubUsername.isEmpty {
-                        footerGitHubAvatar
-                        HStack(spacing: 4) {
-                            if let alias = coordinator.resolvedGitHubDisplayName {
-                                Text(alias)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.primary.opacity(0.88))
-                                Text("@\(coordinator.resolvedGitHubUsername)")
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(.tertiary)
-                            } else {
-                                Text("@\(coordinator.resolvedGitHubUsername)")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .lineLimit(1)
-                    } else {
-                        Circle()
-                            .fill(statusDotColor)
-                            .frame(width: 6, height: 6)
-                        Text(footerStatusText)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .buttonStyle(CDPlainButtonStyle())
-            .help(coordinator.isPaused ? L("Click to resume auto-polling") : L("Click to pause auto-polling"))
-
-            Spacer()
-
-            if coordinator.settings.developerModeEnabled {
-                Button {
-                    coordinator.requestedSettingsTab = .workspaces
-                    openSettingsWindow()
-                } label: {
-                    Text("DEV")
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(CDTheme.statusAmber)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(CDTheme.statusAmber.opacity(0.14), in: Capsule())
-                }
-                .buttonStyle(CDPlainButtonStyle())
-                .help(L("Developer mode enabled (click to manage in Settings)"))
-            }
-
-            Button {
-                NSApp.terminate(nil)
-            } label: {
-                Text(L("Quit"))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(CDPlainButtonStyle())
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7.5)
         }
     }
 
@@ -781,53 +837,6 @@ public struct MenuBarContentView: View {
         }
         let enabledCount = coordinator.settings.connectors.filter { $0.isEnabled }.count
         return L("%lld active sources", enabledCount)
-    }
-
-    private func sectionHeader(_ title: String, count: Int) -> some View {
-        HStack(spacing: 5) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Text("\(count)")
-                .font(.system(size: 10, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.tertiary)
-            Spacer()
-        }
-        .padding(.horizontal, 4)
-    }
-
-    private func emptyStateView(icon: String, title: String, subtitle: String) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 24, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary)
-            Text(subtitle)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 70)
-    }
-
-    private func statusLabel(_ status: CollaborationTaskStatus) -> String {
-        switch status {
-        case .draftReady: return L("Reviewed")
-        case .completed: return L("Done")
-        case .failed: return L("Failed")
-        case .dismissed: return L("Dismissed")
-        default: return status.rawValue
-        }
-    }
-
-    private func openSettingsWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        openSettings()
     }
 }
 

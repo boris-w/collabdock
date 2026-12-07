@@ -18,39 +18,43 @@ struct MyPRListView: View {
                 subtitle: L("Turn on My PRs in Settings to see open PRs you authored and receive notifications when someone reviews them."),
                 showSettingsAction: true
             )
-        } else if coordinator.myPRSections.isEmpty {
-            emptyState(
-                icon: "checkmark.seal",
-                title: L("No Open PRs"),
-                subtitle: L("Open pull requests you authored on GitHub will appear here with live reviewer status."),
-                showSettingsAction: false
-            )
         } else {
-            ForEach(coordinator.myPRSections) { section in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 5) {
-                        Text(Self.groupTitle(section.group))
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Text("\(section.pullRequests.count)")
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.tertiary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 4)
+            let sections = coordinator.myPRSections
+            if sections.isEmpty {
+                emptyState(
+                    icon: "checkmark.seal",
+                    title: L("No Open PRs"),
+                    subtitle: L("Open pull requests you authored on GitHub will appear here with live reviewer status."),
+                    showSettingsAction: false
+                )
+            } else {
+                ForEach(sections) { section in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 5) {
+                            Text(Self.groupTitle(section.group))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Text("\(section.pullRequests.count)")
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.tertiary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 4)
 
-                    CDInsetCard {
-                        VStack(spacing: 0) {
-                            ForEach(Array(section.pullRequests.enumerated()), id: \.element.id) { index, pr in
-                                MyPRRowView(
-                                    pr: pr,
-                                    onSelect: { onOpenDetail(pr) },
-                                    onMarkRead: { coordinator.markMyPRRead(id: pr.id) },
-                                    onOpenGitHub: { coordinator.openMyPRInGitHub(id: pr.id) }
-                                )
-                                if index < section.pullRequests.count - 1 {
-                                    CDHairlineDivider(leadingInset: 48)
+                        CDInsetCard {
+                            VStack(spacing: 0) {
+                                ForEach(Array(section.pullRequests.enumerated()), id: \.element.id) { index, pr in
+                                    MyPRRowView(
+                                        pr: pr,
+                                        group: section.group,
+                                        onSelect: { onOpenDetail(pr) },
+                                        onMarkRead: { coordinator.markMyPRRead(id: pr.id) },
+                                        onOpenGitHub: { coordinator.openMyPRInGitHub(id: pr.id) }
+                                    )
+                                    if index < section.pullRequests.count - 1 {
+                                        CDHairlineDivider(leadingInset: 48)
+                                    }
                                 }
                             }
                         }
@@ -95,6 +99,7 @@ struct MyPRListView: View {
 
 private struct MyPRRowView: View {
     let pr: AuthoredPullRequest
+    let group: MyPRGroup
     let onSelect: () -> Void
     let onMarkRead: () -> Void
     let onOpenGitHub: () -> Void
@@ -103,7 +108,7 @@ private struct MyPRRowView: View {
     @State private var isHovering = false
 
     private var iconSpec: (symbol: String, color: Color) {
-        switch pr.group {
+        switch group {
         case .changesRequested:
             return ("arrow.triangle.2.circlepath", CDTheme.statusAmber)
         case .approved:
@@ -117,8 +122,7 @@ private struct MyPRRowView: View {
     }
 
     /// 第二行主状态标签（突出当前最重要的结论）
-    private var primaryTag: (text: String, color: Color, showDot: Bool)? {
-        let reviewers = pr.reviewers
+    private func primaryTag(reviewers: [AuthoredReview]) -> (text: String, color: Color, showDot: Bool)? {
         let changesReviewers = reviewers.filter { $0.state == .changesRequested }
         if let first = changesReviewers.first {
             let label = changesReviewers.count == 1
@@ -126,7 +130,7 @@ private struct MyPRRowView: View {
                 : L("%lld requested changes", changesReviewers.count)
             return (label, CDTheme.statusAmber, true)
         }
-        if pr.group == .approved {
+        if group == .approved {
             let approvedReviewers = reviewers.filter { $0.state == .approved }
             if approvedReviewers.count == 1, let first = approvedReviewers.first {
                 return (L("%@ approved", first.login), CDTheme.statusGreen, false)
@@ -151,16 +155,15 @@ private struct MyPRRowView: View {
     }
 
     /// 第三行汇总：其余 reviewer 结论、仍在等谁、讨论与未解决数
-    private var secondarySummaryLine: String {
+    private func secondarySummaryLine(reviewers: [AuthoredReview]) -> String {
         var parts: [String] = []
-        let reviewers = pr.reviewers
         let changesReviewers = reviewers.filter { $0.state == .changesRequested }
 
         let secondaryReviewers: [AuthoredReview]
         if !changesReviewers.isEmpty {
             let shownLogins = Set(changesReviewers.prefix(1).map { $0.login.lowercased() })
             secondaryReviewers = reviewers.filter { !shownLogins.contains($0.login.lowercased()) }
-        } else if pr.group == .approved {
+        } else if group == .approved {
             secondaryReviewers = reviewers.filter { $0.state != .approved }
         } else {
             secondaryReviewers = Array(reviewers.dropFirst())
@@ -195,7 +198,7 @@ private struct MyPRRowView: View {
         }
 
         if parts.isEmpty {
-            if pr.group == .approved {
+            if group == .approved {
                 return L("Ready to merge")
             }
             return L("No reviews yet")
@@ -204,7 +207,10 @@ private struct MyPRRowView: View {
     }
 
     var body: some View {
+        let reviewers = pr.reviewers
         let icon = iconSpec
+        let tag = primaryTag(reviewers: reviewers)
+        let summaryLine = secondarySummaryLine(reviewers: reviewers)
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon.symbol)
                 .font(.system(size: 12, weight: .semibold))
@@ -225,7 +231,7 @@ private struct MyPRRowView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
 
-                    if let tag = primaryTag {
+                    if let tag {
                         HStack(spacing: 3.5) {
                             if tag.showDot {
                                 Circle()
@@ -264,7 +270,7 @@ private struct MyPRRowView: View {
                     }
                 }
 
-                Text(secondarySummaryLine)
+                Text(summaryLine)
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
