@@ -32,6 +32,9 @@ public struct LocalRepoCandidate: Identifiable, Hashable, Sendable {
 public final class AppCoordinator {
     public var settings: AppSettings {
         didSet {
+            if oldValue.myPRs != settings.myPRs {
+                recomputeMyPRDerivedState()
+            }
             guard !isPreviewMode else { return }
             persistSettings()
             if oldValue.launchAtLogin != settings.launchAtLogin {
@@ -52,6 +55,7 @@ public final class AppCoordinator {
     }
     public var items: [CollaborationItem] {
         didSet {
+            recomputeItemDerivedState()
             guard !isPreviewMode else { return }
             syncRunningBlinkLoop()
         }
@@ -75,7 +79,21 @@ public final class AppCoordinator {
     public var requestedDetailItemID: String? = nil
     public var requestedMyPRDetailID: String? = nil
     public var requestedSettingsTab: SettingsView.SettingsTab? = nil
-    public var authoredPullRequests: [AuthoredPullRequest] = []
+    public var authoredPullRequests: [AuthoredPullRequest] = [] {
+        didSet {
+            recomputeMyPRDerivedState()
+        }
+    }
+    private var cachedMyPRSections: [MyPRSection] = []
+    private var cachedMyPRUnreadCount: Int = 0
+    private var cachedCompletedAuthoredPullRequests: [AuthoredPullRequest] = []
+    private var cachedMyPRRepositoryOptions: [String] = []
+    private var cachedInboxItems: [CollaborationItem] = []
+    private var cachedCompletedItems: [CollaborationItem] = []
+    private var cachedActivePlatformsInInbox: [PlatformKind] = []
+    private var cachedPendingConfirmationCount: Int = 0
+    private var cachedRunningCount: Int = 0
+    private var cachedDraftReadyCount: Int = 0
     public var availableModelsByEngine: [AgentEngine: [ModelOption]]
     public var lodyCatalog: LodyCatalogSnapshot?
     public var isRefreshingLodyCatalog: Bool = false
@@ -161,6 +179,8 @@ public final class AppCoordinator {
             self.authoredPullRequests = Self.makePreviewAuthoredPullRequests()
             self.usageRuns = Self.makePreviewUsageRuns()
             self.lastSyncAt = clock.now
+            recomputeItemDerivedState()
+            recomputeMyPRDerivedState()
             refreshDiscoveredLocalRepos()
         } else {
             let loadedSettings = settingsStore.load()
@@ -170,6 +190,8 @@ public final class AppCoordinator {
             self.effectivePollIntervalSeconds = initialInterval
             self.items = []
             self.syncState.effectivePollIntervalSeconds = initialInterval
+            recomputeItemDerivedState()
+            recomputeMyPRDerivedState()
             if let injectedStore = taskStore {
                 self.taskStore = injectedStore
             } else {
@@ -319,21 +341,33 @@ public final class AppCoordinator {
     // MARK: - 「我的 PR」状态与交互（第一期只做感知，关联 PR #31）
 
     public var myPRSections: [MyPRSection] {
-        MyPRGrouping.sections(authoredPullRequests, settings: settings.myPRs)
+        cachedMyPRSections
     }
 
     public var myPRUnreadCount: Int {
-        guard settings.myPRs.isEnabled else { return 0 }
-        return authoredPullRequests.filter { pr in
-            pr.state == .open
-                && pr.archivedAt == nil
-                && settings.myPRs.includes(repository: pr.repository)
-                && pr.isUnread
-        }.count
+        cachedMyPRUnreadCount
     }
 
     public var completedAuthoredPullRequests: [AuthoredPullRequest] {
-        authoredPullRequests
+        cachedCompletedAuthoredPullRequests
+    }
+
+    public var myPRRepositoryOptions: [String] {
+        cachedMyPRRepositoryOptions
+    }
+
+    private func recomputeMyPRDerivedState() {
+        let myPRSettings = settings.myPRs
+        let nextSections = MyPRGrouping.sections(authoredPullRequests, settings: myPRSettings)
+        let nextUnreadCount: Int
+        if myPRSettings.isEnabled {
+            nextUnreadCount = nextSections.reduce(0) { partial, section in
+                partial + section.pullRequests.reduce(0) { $0 + ($1.isUnread ? 1 : 0) }
+            }
+        } else {
+            nextUnreadCount = 0
+        }
+        let nextCompleted = authoredPullRequests
             .filter { $0.archivedAt != nil || $0.state != .open }
             .sorted { lhs, rhs in
                 let d1 = lhs.archivedAt ?? .distantPast
@@ -341,19 +375,31 @@ public final class AppCoordinator {
                 if d1 != d2 { return d1 > d2 }
                 return lhs.updatedAt > rhs.updatedAt
             }
-    }
-
-    public var myPRRepositoryOptions: [String] {
-        var seen: [String: String] = [:]
-        for repo in authoredPullRequests.map(\.repository) + settings.myPRs.repositories {
+        var seenRepos: [String: String] = [:]
+        for pr in authoredPullRequests {
+            let trimmed = pr.repository.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = trimmed.lowercased()
+            if seenRepos[key] == nil {
+                seenRepos[key] = trimmed
+            }
+        }
+        for repo in myPRSettings.repositories {
             let trimmed = repo.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             let key = trimmed.lowercased()
-            if seen[key] == nil {
-                seen[key] = trimmed
+            if seenRepos[key] == nil {
+                seenRepos[key] = trimmed
             }
         }
-        return seen.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        let nextRepoOptions = seenRepos.values.sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+
+        if cachedMyPRSections != nextSections { cachedMyPRSections = nextSections }
+        if cachedMyPRUnreadCount != nextUnreadCount { cachedMyPRUnreadCount = nextUnreadCount }
+        if cachedCompletedAuthoredPullRequests != nextCompleted { cachedCompletedAuthoredPullRequests = nextCompleted }
+        if cachedMyPRRepositoryOptions != nextRepoOptions { cachedMyPRRepositoryOptions = nextRepoOptions }
     }
 
     public func markMyPRRead(id: String) {
@@ -493,43 +539,74 @@ public final class AppCoordinator {
     // MARK: - Computed State
 
     public var activePlatformsInInbox: [PlatformKind] {
-        var seen: Set<PlatformKind> = []
-        var ordered: [PlatformKind] = []
-        for item in inboxItems where !seen.contains(item.platform) {
-            seen.insert(item.platform)
-            ordered.append(item.platform)
-        }
-        return ordered
+        cachedActivePlatformsInInbox
     }
 
     public var inboxItems: [CollaborationItem] {
-        items.filter { $0.status.isInboxActive }
+        cachedInboxItems
     }
 
     public var filteredInboxItems: [CollaborationItem] {
-        guard let filter = selectedPlatformFilter else { return inboxItems }
-        return inboxItems.filter { $0.platform == filter }
+        guard let filter = selectedPlatformFilter else { return cachedInboxItems }
+        return cachedInboxItems.filter { $0.platform == filter }
     }
 
     public var completedItems: [CollaborationItem] {
-        items.filter { !$0.status.isInboxActive && $0.completionReason != .superseded }
+        cachedCompletedItems
     }
 
     public var pendingConfirmationCount: Int {
-        items.filter { $0.status == .pendingConfirmation }.count
+        cachedPendingConfirmationCount
     }
 
     public var runningCount: Int {
-        items.filter {
-            $0.status == .preparing
-            || $0.status == .running
-            || $0.status == .publishing
-            || ($0.status == .draftReady && $0.remoteSessionStatus == .running)
-        }.count
+        cachedRunningCount
     }
 
     public var draftReadyCount: Int {
-        items.filter { $0.status == .draftReady && $0.remoteSessionStatus != .running }.count
+        cachedDraftReadyCount
+    }
+
+    private func recomputeItemDerivedState() {
+        var nextInbox: [CollaborationItem] = []
+        var nextCompleted: [CollaborationItem] = []
+        var seenPlatforms: Set<PlatformKind> = []
+        var nextPlatforms: [PlatformKind] = []
+        var nextPending = 0
+        var nextRunning = 0
+        var nextDraftReady = 0
+
+        for item in items {
+            if item.status.isInboxActive {
+                nextInbox.append(item)
+                if seenPlatforms.insert(item.platform).inserted {
+                    nextPlatforms.append(item.platform)
+                }
+            } else if item.completionReason != .superseded {
+                nextCompleted.append(item)
+            }
+            switch item.status {
+            case .pendingConfirmation:
+                nextPending += 1
+            case .preparing, .running, .publishing:
+                nextRunning += 1
+            case .draftReady:
+                if item.remoteSessionStatus == .running {
+                    nextRunning += 1
+                } else {
+                    nextDraftReady += 1
+                }
+            case .completed, .failed, .dismissed:
+                break
+            }
+        }
+
+        if cachedInboxItems != nextInbox { cachedInboxItems = nextInbox }
+        if cachedCompletedItems != nextCompleted { cachedCompletedItems = nextCompleted }
+        if cachedActivePlatformsInInbox != nextPlatforms { cachedActivePlatformsInInbox = nextPlatforms }
+        if cachedPendingConfirmationCount != nextPending { cachedPendingConfirmationCount = nextPending }
+        if cachedRunningCount != nextRunning { cachedRunningCount = nextRunning }
+        if cachedDraftReadyCount != nextDraftReady { cachedDraftReadyCount = nextDraftReady }
     }
 
     private func syncRunningBlinkLoop() {
@@ -947,7 +1024,9 @@ public final class AppCoordinator {
         }
 
         isSyncing = true
-        lastSyncError = nil
+        if lastSyncError != nil {
+            lastSyncError = nil
+        }
         defer {
             isSyncing = false
             lastSyncAt = clock.now
@@ -985,25 +1064,36 @@ public final class AppCoordinator {
                 )
             )
             syncState = result.state
-            rateLimitedUntil = result.state.rateLimitedUntil
-            effectivePollIntervalSeconds = result.state.effectivePollIntervalSeconds
+            if rateLimitedUntil != result.state.rateLimitedUntil {
+                rateLimitedUntil = result.state.rateLimitedUntil
+            }
+            if effectivePollIntervalSeconds != result.state.effectivePollIntervalSeconds {
+                effectivePollIntervalSeconds = result.state.effectivePollIntervalSeconds
+            }
 
             if result.backoff.wasSkippedDueToBackoff {
                 return
             }
             if result.backoff.isRateLimited {
-                lastSyncError = result.backoff.errorMessage
+                if lastSyncError != result.backoff.errorMessage {
+                    lastSyncError = result.backoff.errorMessage
+                }
                 return
             }
 
-            lastSyncWas304 = result.wasNotModified
-            if let rl = result.rateLimit {
+            if lastSyncWas304 != result.wasNotModified {
+                lastSyncWas304 = result.wasNotModified
+            }
+            if let rl = result.rateLimit, latestRateLimit != rl {
                 latestRateLimit = rl
             }
-            lastSyncDiagnostic = result.diagnosticMessage
+            if lastSyncDiagnostic != result.diagnosticMessage {
+                lastSyncDiagnostic = result.diagnosticMessage
+            }
 
             for superseded in result.supersededItems {
-                if let idx = items.firstIndex(where: { $0.id == superseded.id }) {
+                if let idx = items.firstIndex(where: { $0.id == superseded.id }),
+                   items[idx] != superseded {
                     items[idx] = superseded
                 }
             }
@@ -1043,18 +1133,28 @@ public final class AppCoordinator {
                     lodyMonitorTasks[update.itemID]?.cancel()
                     lodyMonitorTasks.removeValue(forKey: update.itemID)
                 }
-                PRStateReconciler.apply(update, to: &items[idx])
-                if update.completionReason != nil, items[idx].startReaction != nil {
-                    await removeStartReactionIfNeeded(for: items[idx])
+                var updated = items[idx]
+                PRStateReconciler.apply(update, to: &updated)
+                if items[idx] != updated {
+                    items[idx] = updated
+                }
+                if update.completionReason != nil, updated.startReaction != nil {
+                    await removeStartReactionIfNeeded(for: updated)
                 }
             }
             await reconcileInboxGitHubPRStates(force: manual)
             await syncMyPRsIfNeeded(force: manual, minIntervalSeconds: reconcileIntervalSeconds)
         } catch let persistenceError as PersistenceError {
             reportPersistenceFailure(persistenceError, operation: persistenceError.operation)
-            lastSyncError = persistenceError.localizedDescription
+            let msg = persistenceError.localizedDescription
+            if lastSyncError != msg {
+                lastSyncError = msg
+            }
         } catch {
-            lastSyncError = error.localizedDescription
+            let msg = error.localizedDescription
+            if lastSyncError != msg {
+                lastSyncError = msg
+            }
         }
     }
 
@@ -1094,7 +1194,9 @@ public final class AppCoordinator {
                 settings: settings.myPRs,
                 viewerLogin: knownViewer
             )
-            authoredPullRequests = result.pullRequests
+            if authoredPullRequests != result.pullRequests {
+                authoredPullRequests = result.pullRequests
+            }
             for event in result.events {
                 if let pr = authoredPullRequests.first(where: { $0.id == event.pullRequestID }) {
                     systemIntegration.postMyPRReviewNotification(
@@ -1185,12 +1287,16 @@ public final class AppCoordinator {
                 lodyMonitorTasks[update.itemID]?.cancel()
                 lodyMonitorTasks.removeValue(forKey: update.itemID)
             }
-            PRStateReconciler.apply(update, to: &items[idx])
-            itemsToPersist.append(items[idx])
+            var updated = items[idx]
+            PRStateReconciler.apply(update, to: &updated)
+            if items[idx] != updated {
+                items[idx] = updated
+            }
+            itemsToPersist.append(updated)
             if update.completionReason != nil,
-               items[idx].startReaction != nil,
-               reactionRemovalIDSet.insert(items[idx].id).inserted {
-                itemsForReactionRemoval.append(items[idx])
+               updated.startReaction != nil,
+               reactionRemovalIDSet.insert(updated.id).inserted {
+                itemsForReactionRemoval.append(updated)
             }
         }
 
@@ -1936,14 +2042,20 @@ public final class AppCoordinator {
 
     private func updateProgress(itemID: String, status: CollaborationTaskStatus, message: String) {
         guard let idx = items.firstIndex(where: { $0.id == itemID }) else { return }
-        items[idx].status = status
-        items[idx].progressMessage = message
+        guard items[idx].status != status || items[idx].progressMessage != message else { return }
+        var updated = items[idx]
+        updated.status = status
+        updated.progressMessage = message
+        items[idx] = updated
     }
 
     private func restorePendingOnCancel(itemID: String) {
         guard let idx = items.firstIndex(where: { $0.id == itemID }) else { return }
-        items[idx].status = .pendingConfirmation
-        items[idx].progressMessage = nil
+        guard items[idx].status != .pendingConfirmation || items[idx].progressMessage != nil else { return }
+        var updated = items[idx]
+        updated.status = .pendingConfirmation
+        updated.progressMessage = nil
+        items[idx] = updated
     }
 
     /// 启动时恢复仍在运行中的 Lody 后台会话状态监听（兼顾升级前未记录 remoteSessionStatus 的进行中卡片）
@@ -2001,20 +2113,22 @@ public final class AppCoordinator {
 
                 let modelLabel = snap.modelName ?? snap.modelID ?? "Lody"
                 if snap.isError {
-                    self.items[idx].remoteSessionStatus = .failed
-                    self.items[idx].executionOutput = .structuredReply(
+                    var updated = self.items[idx]
+                    updated.remoteSessionStatus = .failed
+                    updated.executionOutput = .structuredReply(
                         StructuredReplyResult(
                             summary: L("Lody background session encountered an error. Click \"Open Lody\" to inspect."),
                             replyMarkdown: ""
                         )
                     )
-                    let updated = self.items[idx]
+                    if self.items[idx] != updated {
+                        self.items[idx] = updated
+                    }
                     await self.persistItem(updated)
                     return
                 }
 
                 if snap.isSettledIdle {
-                    self.items[idx].remoteSessionStatus = .completed
                     let dispatchedAt = self.matchingLodyUsageRunIndex(itemID: itemID, sessionID: sessionID)
                         .map { self.usageRuns[$0].createdAt }
                     let roundDuration = dispatchedAt.flatMap { snap.roundDurationSeconds(since: $0) }
@@ -2027,10 +2141,14 @@ public final class AppCoordinator {
                         parts.append(L("Context %@", UsageAggregator.formatCompactTokens(snap.contextUsedTokens)))
                     }
                     let summary = parts.joined(separator: " · ")
-                    self.items[idx].executionOutput = .structuredReply(
+                    var updated = self.items[idx]
+                    updated.remoteSessionStatus = .completed
+                    updated.executionOutput = .structuredReply(
                         StructuredReplyResult(summary: summary, replyMarkdown: "")
                     )
-                    let updated = self.items[idx]
+                    if self.items[idx] != updated {
+                        self.items[idx] = updated
+                    }
                     await self.persistItem(updated)
                     await self.applyLodySnapshotToUsageLedger(itemID: itemID, sessionID: sessionID, snapshot: snap)
                     self.systemIntegration.postCompletionNotification(
@@ -2041,17 +2159,22 @@ public final class AppCoordinator {
                     return
                 }
 
-                // 仍在运行中：刷新实时上下文进度
-                self.items[idx].remoteSessionStatus = .running
+                // 仍在运行中：仅在状态或实时摘要文本发生变化时才写回，避免每 8 秒无变化也触发全列表重绘
                 let liveSummary: String
                 if snap.contextUsedTokens > 0 {
                     liveSummary = L("%@ reviewing in background · Context %@", modelLabel, UsageAggregator.formatCompactTokens(snap.contextUsedTokens))
                 } else {
                     liveSummary = L("%@ reviewing in background. Click \"Open Lody\" to view live progress.", modelLabel)
                 }
-                self.items[idx].executionOutput = .structuredReply(
+                let nextOutput: ExecutionOutput = .structuredReply(
                     StructuredReplyResult(summary: liveSummary, replyMarkdown: "")
                 )
+                if self.items[idx].remoteSessionStatus != .running || self.items[idx].executionOutput != nextOutput {
+                    var updated = self.items[idx]
+                    updated.remoteSessionStatus = .running
+                    updated.executionOutput = nextOutput
+                    self.items[idx] = updated
+                }
             }
         }
         lodyMonitorTasks[itemID] = task
@@ -2112,8 +2235,10 @@ public final class AppCoordinator {
         if snap.isSettledIdle && snap.contextUsedTokens > 0 {
             updated.syncedAt = clock.now
         }
-        usageRuns[runIdx] = updated
-        await persistUsageRun(updated)
+        if usageRuns[runIdx] != updated {
+            usageRuns[runIdx] = updated
+            await persistUsageRun(updated)
+        }
     }
 
     private func effectiveLodyRoundContextTokens(

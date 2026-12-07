@@ -18,6 +18,11 @@
   - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
 
 ### Fixed
+- **优化菜单栏弹窗浅色模式列表滚动掉帧与轮询刷新开销**：
+  - 将 `CDInsetCard`（`DesignSystem.swift`）与顶部 `tabPill`（`MenuBarContentView.swift`）的浅色阴影从整棵内容子树下沉至背景形状的 `ShapeStyle.shadow(.drop(...))`，避免浅色模式下每次滚动/悬停触发整张卡片子树的离屏阴影光栅化。
+  - `CoreL10n` 与 `AppL10n` 将系统语言解析、`.lproj` Bundle 查找结果（含缺失缓存）、词典表与 `Locale` 实例改为一次性静态缓存，消除高频 `L(...)` 调用中的重复系统语言查询与文件系统查找。
+  - `MyPRGrouping.sections` 为标准 20 字符 UTC ISO-8601 时间戳提供零分配快路径并复用加锁 `ISO8601DateFormatter`，`AuthoredPullRequest.group` 增加零分配快路径与 `group(using:)` 复用入口；`AppCoordinator` 缓存 `myPRSections`、`myPRUnreadCount`、`completedAuthoredPullRequests`、`inboxItems`、`completedItems` 等派生集合并仅在结果变化时写回；`MyPRListView` 与 `MyPRRowView` 每次 `body` 仅计算一次分组列表与 `pr.reviewers`。
+  - 消除 `AppCoordinator` 后台轮询（`startMonitoringLodySession`、`syncMyPRsIfNeeded`、`performSync`、`reconcileInboxGitHubPRStates`、`updateProgress`、`applyLodySnapshot`）在值未变化时的冗余 `@Observable` 写入，并提取独立 `PopoverFooterBar` 隔离底栏同步状态观察粒度，避免轮询状态切换触发整个列表重算。
 - **修复续聊已归档 Lody 会话直接失败的问题：自动先恢复再续聊，无法恢复时回退新开会话** (`PR #30`)：
   - `LodyBackend.execute` 仅针对续聊原 Lody 会话（`continueSessionIncremental` 且上一轮 Lody 会话 ID 非空）先执行 `lody session show <id> --json [--workspace]`（容忍 JSON 前的非 JSON 传输日志行），检测到 `session.isArchived == true` 时提示「原 Lody 会话已归档，正在恢复…」并执行 `lody session restore <id> --json [--workspace]` 后再 `session chat`；若 `show` 失败或不可解析则不阻塞、照常 `chat`；若 `chat` 仍报 `"archived"` 则仅重试一次 `restore` + `chat`（绝不死循环）。
   - 恢复失败时改用复审模板（`.freshSessionIncremental`）新开 Lody 会话并在 `AgentRunResult.fellBackToNewSession` 标记为 `true`，不沿用旧会话 ID；所有子命令均显式传会话 ID、在中性临时目录启动、剥离宿主敏感环境变量并提取 JSON 错误。
