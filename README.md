@@ -24,6 +24,7 @@ macOS 菜单栏应用：把 GitHub 上找你 Review 的 PR 收进一个收件箱
 ## 功能
 
 - **GitHub 收件箱**：轮询 `/notifications`（`If-Modified-Since` 条件请求，304 不计配额）；token 缺 `notifications` scope 时自动降级为 Search API（每 180 秒对齐，打开弹窗距上次对齐超 60 秒自动同步）。也可以点 `+` 直接粘贴 PR 链接或 `owner/repo#123`。
+- **我的 PR（Review 感知）**：独立「我的 PR」标签页列出你发起的开着 PR（含 Draft），按「要求修改 → 等待 review → 已通过」分组展示每个 reviewer 的结论、待审人与未解决讨论数；有人提交 review（通过 / 要求修改 / 评论）时立即弹出 macOS 通知、标记未读并在菜单栏小猫亮起圆点，支持按通知类型、忽略机器人与多选仓库过滤，合并/关闭后自动归档到「已完成」（全程只读）。
 - **触发规则**：分别开关 `@我` 评论（可要求包含关键词，如 `review`、`cr`、`帮忙看`；你已是 reviewer 的 PR 免关键词放行）、Request Review、团队指派；支持仓库白/黑名单（`owner/*` 通配）、忽略 Draft PR 和 Bot。
 - **执行前人工确认与可选自动开始**：默认每个任务都在确认卡片上由你选好 Lody Agent（如 Claude Code / Codex / Antigravity）、模型、思考强度、提示词模板和项目目录后再派发，并可预览提示词原文；也支持在「设置 → 触发规则」按触发方式与仓库白名单（`owner/*`）开启「收到请求自动开始审查」（默认关闭），并可在菜单栏底栏一键暂停/恢复，或在详情页停止并换设置重来。
 - **开始审查 👀 标记**：Lody 会话派发成功后，默认在触发评论或 PR 上加一个 👀 表情（`eyes` reaction），让作者知道已经在看了（ADR-009：CollabDock 唯一的 GitHub 写操作，可在设置中随时关闭以保持完全只读）。

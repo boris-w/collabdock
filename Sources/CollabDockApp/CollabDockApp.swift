@@ -8,6 +8,7 @@ public struct MenuBarStatusLabel: View {
     public var draftReadyCount: Int = 0
     public var hasSyncError: Bool = false
     public var isBlinking: Bool = false
+    public var myPRUnreadCount: Int = 0
 
     public init(
         isPaused: Bool,
@@ -15,7 +16,8 @@ public struct MenuBarStatusLabel: View {
         pendingCount: Int,
         draftReadyCount: Int = 0,
         hasSyncError: Bool = false,
-        isBlinking: Bool = false
+        isBlinking: Bool = false,
+        myPRUnreadCount: Int = 0
     ) {
         self.isPaused = isPaused
         self.runningCount = runningCount
@@ -23,11 +25,12 @@ public struct MenuBarStatusLabel: View {
         self.draftReadyCount = draftReadyCount
         self.hasSyncError = hasSyncError
         self.isBlinking = isBlinking
+        self.myPRUnreadCount = myPRUnreadCount
     }
 
     public var body: some View {
         HStack(spacing: 3) {
-            Image(nsImage: PeekCatMenuBarRenderer.templateImage(for: iconState))
+            Image(nsImage: PeekCatMenuBarRenderer.templateImage(for: iconState, hasUnreadDot: myPRUnreadCount > 0))
                 .renderingMode(.template)
             if runningCount > 0 {
                 Text("\(runningCount)")

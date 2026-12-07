@@ -87,6 +87,23 @@
         }
       }
     },
+    "%1$lld comments, %2$lld unresolved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld comments, %2$lld unresolved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld 条讨论，%2$lld 条未解决"
+          }
+        }
+      }
+    },
     "%@ (%@)": {
       "extractionState": "manual",
       "localizations": {
@@ -121,6 +138,40 @@
         }
       }
     },
+    "%@ approved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ approved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已通过"
+          }
+        }
+      }
+    },
+    "%@ commented": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ commented"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 评论了"
+          }
+        }
+      }
+    },
     "%@ finished review": {
       "extractionState": "manual",
       "localizations": {
@@ -134,6 +185,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 已完成审查"
+          }
+        }
+      }
+    },
+    "%@ requested changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requested changes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 要求修改"
           }
         }
       }
@@ -257,6 +325,23 @@
         }
       }
     },
+    "%lld approved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld approved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 人已通过"
+          }
+        }
+      }
+    },
     "%lld built-in agents": {
       "extractionState": "manual",
       "localizations": {
@@ -270,6 +355,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 个内置 Agent"
+          }
+        }
+      }
+    },
+    "%lld comments": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld comments"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 条讨论"
+          }
+        }
+      }
+    },
+    "%lld open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld open"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个开着的 PR"
           }
         }
       }
@@ -304,6 +423,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "含 %lld 次复审"
+          }
+        }
+      }
+    },
+    "%lld requested changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld requested changes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 人要求修改"
           }
         }
       }
@@ -631,6 +767,23 @@
         }
       }
     },
+    "Approved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已通过"
+          }
+        }
+      }
+    },
     "Archived": {
       "extractionState": "manual",
       "localizations": {
@@ -661,6 +814,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "指派给我"
+          }
+        }
+      }
+    },
+    "Authored by you": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authored by you"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你发起"
           }
         }
       }
@@ -886,6 +1056,23 @@
         }
       }
     },
+    "Awaiting Review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Awaiting Review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待 review"
+          }
+        }
+      }
+    },
     "Based on public API list prices": {
       "extractionState": "manual",
       "localizations": {
@@ -933,6 +1120,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "手动绑定仓库"
+          }
+        }
+      }
+    },
+    "Bot": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bot"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "机器人"
+          }
+        }
+      }
+    },
+    "Bots such as CI or AI review accounts still appear on cards, but will not send notifications.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bots such as CI or AI review accounts still appear on cards, but will not send notifications."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CI、AI 审查等机器人账号仍会显示在卡片上，但不会发通知。"
           }
         }
       }
@@ -1001,6 +1222,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "预览模式下无法联网拉取 PR"
+          }
+        }
+      }
+    },
+    "Changes Requested": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes Requested"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要求修改"
           }
         }
       }
@@ -1192,6 +1430,23 @@
         }
       }
     },
+    "Closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭"
+          }
+        }
+      }
+    },
     "Code Search Roots": {
       "extractionState": "manual",
       "localizations": {
@@ -1290,6 +1545,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "这是 CollabDock 唯一的 GitHub 写操作：Lody 开始审查后在触发评论或 PR 上加一个 👀，告诉作者已经在看了；关掉后对 GitHub 保持完全只读。"
+          }
+        }
+      }
+    },
+    "Commented": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commented"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评论"
           }
         }
       }
@@ -1804,6 +2076,23 @@
         }
       }
     },
+    "Discussions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discussions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讨论"
+          }
+        }
+      }
+    },
     "Dismiss": {
       "extractionState": "manual",
       "localizations": {
@@ -2093,23 +2382,6 @@
         }
       }
     },
-    "Existing Lody · %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Existing Lody · %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "原 Lody 会话 · %@"
-          }
-        }
-      }
-    },
     "Existing Lody · %1$@ · %2$@": {
       "extractionState": "manual",
       "localizations": {
@@ -2123,6 +2395,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "原 Lody 会话 · %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Existing Lody · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing Lody · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Lody 会话 · %@"
           }
         }
       }
@@ -2412,6 +2701,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "忽略 Bot 账号触发"
+          }
+        }
+      }
+    },
+    "Ignore bot accounts in My PRs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignore bot accounts in My PRs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略机器人账号"
           }
         }
       }
@@ -2824,6 +3130,23 @@
         }
       }
     },
+    "List your open PRs in the My PRs tab and notify when someone submits a review.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List your open PRs in the My PRs tab and notify when someone submits a review."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「我的 PR」标签页列出你发起的 PR，并提醒新的 review。"
+          }
+        }
+      }
+    },
     "Load Sample": {
       "extractionState": "manual",
       "localizations": {
@@ -3164,6 +3487,23 @@
         }
       }
     },
+    "Mark as Read": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark as Read"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标为已读"
+          }
+        }
+      }
+    },
     "Measured": {
       "extractionState": "manual",
       "localizations": {
@@ -3177,6 +3517,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "实测累计"
+          }
+        }
+      }
+    },
+    "Merged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merged"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已合并"
           }
         }
       }
@@ -3266,6 +3623,108 @@
         }
       }
     },
+    "My PR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My PR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的 PR"
+          }
+        }
+      }
+    },
+    "My PR · Closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My PR · Closed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的 PR · 已关闭"
+          }
+        }
+      }
+    },
+    "My PR · Merged": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My PR · Merged"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的 PR · 已合并"
+          }
+        }
+      }
+    },
+    "My PRs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My PRs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的 PR"
+          }
+        }
+      }
+    },
+    "My PRs Tracking Paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My PRs Tracking Paused"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭「我的 PR」跟踪"
+          }
+        }
+      }
+    },
+    "New": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新"
+          }
+        }
+      }
+    },
     "Nit": {
       "extractionState": "manual",
       "localizations": {
@@ -3283,6 +3742,23 @@
         }
       }
     },
+    "No Open PRs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Open PRs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无进行中的 PR"
+          }
+        }
+      }
+    },
     "No completed items yet": {
       "extractionState": "manual",
       "localizations": {
@@ -3296,6 +3772,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有已完成事项"
+          }
+        }
+      }
+    },
+    "No discussions yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No discussions yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无讨论"
           }
         }
       }
@@ -3347,6 +3840,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无审查用量记录"
+          }
+        }
+      }
+    },
+    "No reviews yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reviews yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有人 review"
           }
         }
       }
@@ -3415,6 +3925,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动开始时通知我"
+          }
+        }
+      }
+    },
+    "Notify on reviews": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notify on reviews"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "哪些 review 发通知"
           }
         }
       }
@@ -3504,6 +4031,23 @@
         }
       }
     },
+    "Open Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置"
+          }
+        }
+      }
+    },
     "Open in %@": {
       "extractionState": "manual",
       "localizations": {
@@ -3521,6 +4065,23 @@
         }
       }
     },
+    "Open in GitHub": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in GitHub"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 GitHub 打开"
+          }
+        }
+      }
+    },
     "Open in browser": {
       "extractionState": "manual",
       "localizations": {
@@ -3534,6 +4095,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在浏览器打开"
+          }
+        }
+      }
+    },
+    "Open pull requests you authored on GitHub will appear here with live reviewer status.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open pull requests you authored on GitHub will appear here with live reviewer status."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在 GitHub 上发起且仍开启的 PR 会显示在这里，实时展示各 reviewer 状态。"
           }
         }
       }
@@ -3670,6 +4248,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "待你确认"
+          }
+        }
+      }
+    },
+    "Pending review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没审"
           }
         }
       }
@@ -3912,6 +4507,23 @@
         }
       }
     },
+    "Ready to merge": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to merge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以合并了"
+          }
+        }
+      }
+    },
     "Recent Reviews (Latest 20)": {
       "extractionState": "manual",
       "localizations": {
@@ -3959,6 +4571,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "生效仓库"
+          }
+        }
+      }
+    },
+    "Repositories from your authored PRs will appear here after the next sync.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repositories from your authored PRs will appear here after the next sync."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次同步后，你发起过 PR 的仓库会自动列在这里供多选。"
           }
         }
       }
@@ -4252,6 +4881,23 @@
         }
       }
     },
+    "Reviewers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reviewers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "审查状态"
+          }
+        }
+      }
+    },
     "Reviewing": {
       "extractionState": "manual",
       "localizations": {
@@ -4541,19 +5187,19 @@
         }
       }
     },
-    "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix.": {
+    "Should we invalidate the secondary cache key too?": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix."
+            "value": "Should we invalidate the secondary cache key too?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示在 Lody 侧边栏新建 PR 审查会话标题开头（最多 8 个字符），留空表示不加前缀。"
+            "value": "二级缓存 key 是不是也需要一并失效？"
           }
         }
       }
@@ -4575,6 +5221,23 @@
         }
       }
     },
+    "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示在 Lody 侧边栏新建 PR 审查会话标题开头（最多 8 个字符），留空表示不加前缀。"
+          }
+        }
+      }
+    },
     "Sources": {
       "extractionState": "manual",
       "localizations": {
@@ -4588,6 +5251,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "协作来源"
+          }
+        }
+      }
+    },
+    "Status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态"
           }
         }
       }
@@ -5153,6 +5833,23 @@
         }
       }
     },
+    "Track pull requests I authored": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track pull requests I authored"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟踪我发起的 PR"
+          }
+        }
+      }
+    },
     "Triage": {
       "extractionState": "manual",
       "localizations": {
@@ -5200,6 +5897,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "触发方式"
+          }
+        }
+      }
+    },
+    "Turn on My PRs in Settings to see open PRs you authored and receive notifications when someone reviews them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on My PRs in Settings to see open PRs you authored and receive notifications when someone reviews them."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在设置中开启「跟踪我发起的 PR」，即可在这里查看你发起的 PR 并接收新 review 提醒。"
+          }
+        }
+      }
+    },
+    "Two billing calculations miss timezone boundaries across month end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two billing calculations miss timezone boundaries across month end"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两处金额计算没处理时区，月底跨天会算错"
           }
         }
       }
@@ -5323,6 +6054,23 @@
         }
       }
     },
+    "View": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看"
+          }
+        }
+      }
+    },
     "View review token & model usage": {
       "extractionState": "manual",
       "localizations": {
@@ -5336,6 +6084,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "查看 Review Token 与模型统计"
+          }
+        }
+      }
+    },
+    "Waiting on %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting on %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等 %@"
           }
         }
       }

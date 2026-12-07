@@ -44,6 +44,11 @@
   - 新增 `NotificationAction`（`openLody` / `stop`）与 `SystemIntegrating.onNotificationAction`，为「已自动开始」系统通知注册带「打开 Lody / 停止」按钮的通知类别并由 `AppCoordinator` 接管回调。
 
 ### Added
+- **「我的 PR」第一期（Review 感知）** (`PR #31`)：
+  - Core 新增 `AuthoredPullRequest`、`AuthoredReview`、`AuthoredPRState`、`AuthoredReviewState`、`MyPRGroup`、`MyPRSection`、`MyPRGrouping`、`MyPRSettings`、`MyPRReviewEvent`、`MyPRActivityDetector` 与 `MyPRSyncService`：严格按 GitHub review 语义计算每个 reviewer 的卡片状态（有结论取最新 `APPROVED`/`CHANGES_REQUESTED`，否则取最新 `COMMENTED`，忽略 `DISMISSED`/`PENDING`）与每轮每 reviewer 最多一条的新 review 通知事件；首次发现静默已知，忽略本人/机器人/范围外仓库。
+  - `GitHubConnector` 实现 `AuthoredPullRequestFetching`（全程只读）：先搜索 `is:pr is:open author:@me`，按 `updated_at` 指纹跳过未变化 PR，再以每批最多 25 条批量 GraphQL 拉取 `reviews(last: 50)`、待审人与未解决讨论数，并对消失的已跟踪 PR 查询最终合并/关闭状态；严格校验 `repository_url` 白名单防止 GraphQL 注入。
+  - `TaskStore` 与 `SQLiteTaskStore` 新增 `authored_pull_requests` 表及对应读写/删除接口。
+  - App 新增「收件箱 | 我的 PR | 已完成」三标签页、按「要求修改 / 等待 review / 已通过」分组的卡片与详情页（仅提供「标为已读」与「在 GitHub 打开」）、macOS 原生通知与点击直达、菜单栏未读圆点、已完成归档「我的 PR · 已合并 / 已关闭」与统一清空、以及「设置 → 触发规则」中的「我的 PR」配置分组（跟踪开关、通知类型勾选、忽略机器人、多选仓库范围）。
 - **可选的「收到请求自动开始审查」与「开始审查时在 PR 上标记 👀」** (`PR #21`, `ADR-009`)：
   - 新增 `AutoStartSettings`（默认关闭、仅勾选 `reviewRequested`、支持 `owner/*` 仓库白名单、复审默认继续、开始通知与暂停状态，支持逐字段容错解码）与 `AutoStartPolicy.shouldAutoStart`，`AppSettings` 新增 `autoStart` 与 `markReviewStartWithReaction`（默认开启）。
   - 新增 `CollaborationItem.wasAutoStarted` 与 `triggerCommentAPIURL`（兼容旧数据解码）；`GitHubConnector` 在通知与 Search 通道记住触发评论 API 地址，并实现 `PullRequestReacting.addReaction(.eyes, to:)` 与严格同源路径校验的 `GitHubReactionTarget.endpoint(for:apiBaseURL:)`（兼容 GitHub Enterprise base path，不可信地址一律退回 PR 本身）。

@@ -8,6 +8,7 @@ public struct MenuBarContentView: View {
     @Environment(\.openURL) private var openURL
 
     @State private var activeDetailItemID: String?
+    @State private var activeMyPRDetailID: String?
     @State private var showQuickStats: Bool = false
     @State private var showImportPRBar: Bool = false
     private let initialShowPromptPreview: Bool
@@ -18,12 +19,14 @@ public struct MenuBarContentView: View {
     public init(
         coordinator: AppCoordinator,
         initialDetailItemID: String? = nil,
+        initialMyPRDetailID: String? = nil,
         initialShowStats: Bool = false,
         initialShowImportBar: Bool = false,
         initialShowPromptPreview: Bool = false
     ) {
         self.coordinator = coordinator
         self._activeDetailItemID = State(initialValue: initialDetailItemID)
+        self._activeMyPRDetailID = State(initialValue: initialMyPRDetailID)
         self._showQuickStats = State(initialValue: initialShowStats)
         self._showImportPRBar = State(initialValue: initialShowImportBar)
         self.initialShowPromptPreview = initialShowPromptPreview
@@ -32,6 +35,11 @@ public struct MenuBarContentView: View {
     private var activeDetailItem: CollaborationItem? {
         guard let id = activeDetailItemID else { return nil }
         return coordinator.items.first(where: { $0.id == id && $0.status.isInboxActive })
+    }
+
+    private var activeMyPRDetail: AuthoredPullRequest? {
+        guard let id = activeMyPRDetailID else { return nil }
+        return coordinator.authoredPullRequests.first(where: { $0.id == id })
     }
 
     public var body: some View {
@@ -44,6 +52,16 @@ public struct MenuBarContentView: View {
                 ) {
                     withAnimation(.snappy(duration: 0.2)) {
                         activeDetailItemID = nil
+                    }
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if let myPR = activeMyPRDetail {
+                MyPRDetailView(
+                    pr: myPR,
+                    coordinator: coordinator
+                ) {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        activeMyPRDetailID = nil
                     }
                 }
                 .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -67,14 +85,25 @@ public struct MenuBarContentView: View {
             }
         }
         .frame(width: CDTheme.popoverWidth)
-        .animation(.snappy(duration: 0.2), value: activeDetailItemID != nil || showQuickStats)
+        .animation(.snappy(duration: 0.2), value: activeDetailItemID != nil || activeMyPRDetailID != nil || showQuickStats)
         .onChange(of: coordinator.requestedDetailItemID) { _, newID in
             if let newID {
                 withAnimation(.snappy(duration: 0.2)) {
                     showQuickStats = false
+                    activeMyPRDetailID = nil
                     activeDetailItemID = newID
                 }
                 coordinator.requestedDetailItemID = nil
+            }
+        }
+        .onChange(of: coordinator.requestedMyPRDetailID) { _, newID in
+            if let newID {
+                withAnimation(.snappy(duration: 0.2)) {
+                    showQuickStats = false
+                    activeDetailItemID = nil
+                    activeMyPRDetailID = newID
+                }
+                coordinator.requestedMyPRDetailID = nil
             }
         }
     }
@@ -98,6 +127,20 @@ public struct MenuBarContentView: View {
                             platformFilterStrip
                         }
                         inboxContent
+                    case .myPRs:
+                        MyPRListView(
+                            coordinator: coordinator,
+                            onOpenDetail: { pr in
+                                coordinator.openMyPRDetail(id: pr.id)
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    activeMyPRDetailID = pr.id
+                                }
+                            },
+                            onOpenSettings: {
+                                coordinator.requestedSettingsTab = .triggerRules
+                                openSettingsWindow()
+                            }
+                        )
                     case .completed:
                         completedContent
                     }
@@ -119,17 +162,22 @@ public struct MenuBarContentView: View {
     }
 
     private var topChromeBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             HStack(spacing: 2) {
                 tabPill(tab: .inbox, title: L("Inbox"), count: coordinator.inboxItems.count)
-                tabPill(tab: .completed, title: L("Done"), count: coordinator.completedItems.count)
+                tabPill(tab: .myPRs, title: L("My PRs"), count: coordinator.myPRUnreadCount, accentBadge: true)
+                tabPill(
+                    tab: .completed,
+                    title: L("Done"),
+                    count: coordinator.completedItems.count + coordinator.completedAuthoredPullRequests.count
+                )
             }
             .padding(2.5)
             .background(CDTheme.subtleSurface(for: scheme), in: Capsule())
 
-            Spacer()
+            Spacer(minLength: 2)
 
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 CDHoverIconButton(
                     systemImage: "chart.bar",
                     helpText: L("View review token & model usage")
@@ -229,31 +277,44 @@ public struct MenuBarContentView: View {
         }
     }
 
-    private func tabPill(tab: AppCoordinator.PopoverTab, title: String, count: Int) -> some View {
+    private func tabPill(
+        tab: AppCoordinator.PopoverTab,
+        title: String,
+        count: Int,
+        accentBadge: Bool = false
+    ) -> some View {
         let isSelected = coordinator.selectedTab == tab
         return Button {
             withAnimation(.snappy(duration: 0.16)) {
                 coordinator.selectedTab = tab
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 3.5) {
                 Text(title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 if count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(isSelected ? .primary : .secondary)
-                        .padding(.horizontal, 5)
+                        .foregroundStyle(
+                            accentBadge
+                                ? PlatformKind.github.accentColor
+                                : (isSelected ? .primary : .secondary)
+                        )
+                        .padding(.horizontal, 4.5)
                         .padding(.vertical, 1)
                         .background(
-                            isSelected ? CDTheme.subtleSurface(for: scheme) : Color.clear,
+                            accentBadge
+                                ? PlatformKind.github.accentColor.opacity(0.16)
+                                : (isSelected ? CDTheme.subtleSurface(for: scheme) : Color.clear),
                             in: Capsule()
                         )
                 }
             }
             .foregroundStyle(isSelected ? .primary : .secondary)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(
                 isSelected ? CDTheme.selectedTileFill(for: scheme) : .clear,
@@ -459,7 +520,9 @@ public struct MenuBarContentView: View {
     @ViewBuilder
     private var completedContent: some View {
         let items = coordinator.completedItems
-        if items.isEmpty {
+        let authoredDone = coordinator.completedAuthoredPullRequests
+        let totalCount = items.count + authoredDone.count
+        if totalCount == 0 {
             emptyStateView(
                 icon: "tray",
                 title: L("No completed items yet"),
@@ -471,7 +534,7 @@ public struct MenuBarContentView: View {
                     Text(L("Archived"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    Text("\(items.count)")
+                    Text("\(totalCount)")
                         .font(.system(size: 10, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
@@ -492,6 +555,21 @@ public struct MenuBarContentView: View {
 
                 CDInsetCard {
                     VStack(spacing: 0) {
+                        ForEach(Array(authoredDone.enumerated()), id: \.element.id) { index, pr in
+                            CompletedAuthoredPRRowView(
+                                pr: pr,
+                                onOpenGitHub: { coordinator.openMyPRInGitHub(id: pr.id) },
+                                onDelete: {
+                                    withAnimation(.snappy(duration: 0.16)) {
+                                        coordinator.deleteAuthoredPullRequest(id: pr.id)
+                                    }
+                                }
+                            )
+                            if index < authoredDone.count - 1 || !items.isEmpty {
+                                CDHairlineDivider(leadingInset: 36)
+                            }
+                        }
+
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             CompletedItemRowView(
                                 item: item,

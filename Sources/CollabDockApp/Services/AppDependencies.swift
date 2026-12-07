@@ -24,6 +24,7 @@ public protocol ConnectorFactory: Sendable {
     func makePRStatusQuery(context: ConnectorBuildContext) -> (any PRStatusQuerying)?
     func makePRFetcher(context: ConnectorBuildContext) -> (any PullRequestFetching)?
     func makePRReactor(context: ConnectorBuildContext) -> (any PullRequestReacting)?
+    func makeAuthoredPRFetcher(context: ConnectorBuildContext) -> (any AuthoredPullRequestFetching)?
 }
 
 /// 生产默认连接器工厂：为 GitHub 提供轮询、状态对齐、单条拉取与开始审查 👀 表情能力
@@ -50,6 +51,11 @@ public struct DefaultConnectorFactory: ConnectorFactory {
     }
 
     public func makePRReactor(context: ConnectorBuildContext) -> (any PullRequestReacting)? {
+        guard context.platform == .github else { return nil }
+        return makeGitHubConnector(context: context)
+    }
+
+    public func makeAuthoredPRFetcher(context: ConnectorBuildContext) -> (any AuthoredPullRequestFetching)? {
         guard context.platform == .github else { return nil }
         return makeGitHubConnector(context: context)
     }

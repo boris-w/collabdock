@@ -354,6 +354,8 @@ public struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            MyPRSettingsSectionView(coordinator: coordinator)
+
             Section(L("Global Trigger Sources")) {
                 Toggle(L("@mention in comments / messages (mention)"), isOn: $coordinator.settings.globalTriggerRules.enableMention)
                 Toggle(L("Code review requested (review_requested)"), isOn: $coordinator.settings.globalTriggerRules.enableReviewRequested)

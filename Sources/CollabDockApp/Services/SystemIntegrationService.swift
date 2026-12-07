@@ -20,6 +20,8 @@ public protocol SystemIntegrating: AnyObject {
     func postCompletionNotification(for item: CollaborationItem, summary: String, enabled: Bool)
     func postAutoStartNotification(for item: CollaborationItem, enabled: Bool)
     func postAutoStartFailureNotification(for item: CollaborationItem, message: String, enabled: Bool)
+    func postMyPRReviewNotification(for pullRequest: AuthoredPullRequest, event: MyPRReviewEvent, enabled: Bool)
+    func openExternalURL(_ url: URL)
     func setLaunchAtLogin(_ enabled: Bool) -> String?
     func applyInterfaceLanguage(_ appleLanguages: [String]?)
     func relaunchApplication()
@@ -38,6 +40,9 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
     private static let autoStartCategoryID = "COLLABDOCK_AUTO_START"
     private static let openLodyActionID = "COLLABDOCK_OPEN_LODY"
     private static let stopReviewActionID = "COLLABDOCK_STOP_REVIEW"
+    private static let myPRCategoryID = "COLLABDOCK_MY_PR_REVIEW"
+    private static let viewMyPRActionID = "COLLABDOCK_VIEW_MY_PR"
+    private static let openMyPRGitHubActionID = "COLLABDOCK_OPEN_MY_PR_GITHUB"
 
     public var onNotificationSelectedItem: ((String) -> Void)?
     public var onNotificationAction: ((String, NotificationAction) -> Void)?
@@ -70,7 +75,23 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([autoStartCategory])
+        let viewMyPRAction = UNNotificationAction(
+            identifier: Self.viewMyPRActionID,
+            title: L("View"),
+            options: [.foreground]
+        )
+        let openMyPRGitHubAction = UNNotificationAction(
+            identifier: Self.openMyPRGitHubActionID,
+            title: L("Open in GitHub"),
+            options: [.foreground]
+        )
+        let myPRCategory = UNNotificationCategory(
+            identifier: Self.myPRCategoryID,
+            actions: [viewMyPRAction, openMyPRGitHubAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([autoStartCategory, myPRCategory])
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
@@ -143,6 +164,30 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
         UNUserNotificationCenter.current().add(request)
     }
 
+    public func postMyPRReviewNotification(for pullRequest: AuthoredPullRequest, event: MyPRReviewEvent, enabled: Bool) {
+        guard enabled, isRunningInsideAppBundle else { return }
+        let content = UNMutableNotificationContent()
+        content.title = event.notificationTitle(in: CoreL10n.currentLanguage)
+        content.body = event.notificationBody
+        content.sound = .default
+        content.categoryIdentifier = Self.myPRCategoryID
+        content.userInfo = [
+            "itemID": pullRequest.id,
+            "externalURL": pullRequest.url.absoluteString
+        ]
+
+        let request = UNNotificationRequest(
+            identifier: "mypr-\(pullRequest.id)-\(event.reviewer.lowercased())-\(Int(Date().timeIntervalSince1970))",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    public func openExternalURL(_ url: URL) {
+        NSWorkspace.shared.open(url)
+    }
+
     // MARK: - UNUserNotificationCenterDelegate
 
     public nonisolated func userNotificationCenter(
@@ -157,6 +202,7 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
         didReceive response: UNNotificationResponse
     ) async {
         let itemID = response.notification.request.content.userInfo["itemID"] as? String
+        let externalURLString = response.notification.request.content.userInfo["externalURL"] as? String
         let actionID = response.actionIdentifier
         await MainActor.run {
             guard let itemID else { return }
@@ -165,6 +211,11 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
                 self.onNotificationAction?(itemID, .openLody)
             case Self.stopReviewActionID:
                 self.onNotificationAction?(itemID, .stop)
+            case Self.openMyPRGitHubActionID:
+                self.onNotificationSelectedItem?(itemID)
+                if let urlString = externalURLString, let url = URL(string: urlString) {
+                    self.openExternalURL(url)
+                }
             default:
                 NSApp.activate(ignoringOtherApps: true)
                 self.onNotificationSelectedItem?(itemID)

@@ -2,6 +2,40 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "%@ approved your PR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ approved your PR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 通过了你的 PR"
+          }
+        }
+      }
+    },
+    "%@ commented on your PR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ commented on your PR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 评论了你的 PR"
+          }
+        }
+      }
+    },
     "%@ not found in PATH": {
       "extractionState": "manual",
       "localizations": {
@@ -15,6 +49,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "未在 PATH 中找到 %@"
+          }
+        }
+      }
+    },
+    "%@ requested changes on your PR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ requested changes on your PR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 要求修改你的 PR"
+          }
+        }
+      }
+    },
+    "%@ updated a review on your PR": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ updated a review on your PR"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 更新了你的 PR 审查"
           }
         }
       }

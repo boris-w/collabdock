@@ -335,6 +335,52 @@ public struct AutoStartSettings: Codable, Hashable, Sendable {
     }
 }
 
+/// 「我的 PR」感知与通知设置（第一期只做感知，关联 PR #31）
+public struct MyPRSettings: Codable, Hashable, Sendable {
+    public var isEnabled: Bool
+    public var notifyOn: [AuthoredReviewState]
+    public var ignoreBots: Bool
+    public var limitToRepositories: Bool
+    public var repositories: [String]
+
+    public init(
+        isEnabled: Bool = true,
+        notifyOn: [AuthoredReviewState] = [.approved, .changesRequested, .commented],
+        ignoreBots: Bool = true,
+        limitToRepositories: Bool = false,
+        repositories: [String] = []
+    ) {
+        self.isEnabled = isEnabled
+        self.notifyOn = notifyOn
+        self.ignoreBots = ignoreBots
+        self.limitToRepositories = limitToRepositories
+        self.repositories = repositories
+    }
+
+    public func includes(repository: String) -> Bool {
+        guard limitToRepositories else { return true }
+        let target = repository.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !target.isEmpty else { return false }
+        return repositories.contains {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == target
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case isEnabled, notifyOn, ignoreBots, limitToRepositories, repositories
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let fallback = MyPRSettings()
+        self.isEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .isEnabled)) ?? fallback.isEnabled
+        self.notifyOn = (try? c.decodeIfPresent([AuthoredReviewState].self, forKey: .notifyOn)) ?? fallback.notifyOn
+        self.ignoreBots = (try? c.decodeIfPresent(Bool.self, forKey: .ignoreBots)) ?? fallback.ignoreBots
+        self.limitToRepositories = (try? c.decodeIfPresent(Bool.self, forKey: .limitToRepositories)) ?? fallback.limitToRepositories
+        self.repositories = (try? c.decodeIfPresent([String].self, forKey: .repositories)) ?? fallback.repositories
+    }
+}
+
 public struct AppSettings: Codable, Hashable, Sendable {
     public var pollIntervalSeconds: Int
     public var launchAtLogin: Bool
@@ -358,6 +404,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var autoStart: AutoStartSettings
     /// 开始审查（Lody 会话派发成功）时在 PR / 触发评论上添加 👀 表情（默认开启，关联 ADR-009）
     public var markReviewStartWithReaction: Bool
+    /// 「我的 PR」感知与通知配置（关联 PR #31）
+    public var myPRs: MyPRSettings
     /// 界面语言（跟随系统 / 简体中文 / English，重启后生效，关联 issue #4）
     public var appLanguage: AppLanguage
     public var presets: [TaskPreset]
@@ -379,6 +427,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         autoCompleteApprovedOrClosedPRs: Bool = true,
         autoStart: AutoStartSettings = AutoStartSettings(),
         markReviewStartWithReaction: Bool = true,
+        myPRs: MyPRSettings = MyPRSettings(),
         appLanguage: AppLanguage = .system,
         presets: [TaskPreset] = TaskPreset.defaults
     ) {
@@ -398,6 +447,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.autoCompleteApprovedOrClosedPRs = autoCompleteApprovedOrClosedPRs
         self.autoStart = autoStart
         self.markReviewStartWithReaction = markReviewStartWithReaction
+        self.myPRs = myPRs
         self.appLanguage = appLanguage
         self.presets = presets
     }
@@ -408,7 +458,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         case lodyConfig
         case customExecutablePaths, workspaceSearchRoots, repositoryDirectoryOverrides
         case usageCurrency, developerModeEnabled, autoCompleteApprovedOrClosedPRs
-        case autoStart, markReviewStartWithReaction
+        case autoStart, markReviewStartWithReaction, myPRs
         case appLanguage, presets
     }
 
@@ -457,6 +507,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.autoCompleteApprovedOrClosedPRs = (try? c.decodeIfPresent(Bool.self, forKey: .autoCompleteApprovedOrClosedPRs)) ?? fallback.autoCompleteApprovedOrClosedPRs
         self.autoStart = (try? c.decodeIfPresent(AutoStartSettings.self, forKey: .autoStart)) ?? fallback.autoStart
         self.markReviewStartWithReaction = (try? c.decodeIfPresent(Bool.self, forKey: .markReviewStartWithReaction)) ?? fallback.markReviewStartWithReaction
+        self.myPRs = (try? c.decodeIfPresent(MyPRSettings.self, forKey: .myPRs)) ?? fallback.myPRs
         self.appLanguage = (try? c.decodeIfPresent(AppLanguage.self, forKey: .appLanguage)) ?? fallback.appLanguage
         var decodedPresets = (try? c.decodeIfPresent([TaskPreset].self, forKey: .presets)) ?? fallback.presets
         // 若用户从未改过旧版 6 条出厂预制，平滑精简为新版极简默认；若用户自定义过任何模板则 100% 保留
