@@ -15,11 +15,14 @@ actor InMemoryTaskStore: TaskStore {
     private(set) var cursors: [PlatformKind: SyncCursor] = [:]
     private(set) var usageRuns: [String: ReviewUsageRun] = [:]
     private(set) var upsertedItemIDs: [String] = []
+    private(set) var authoredPullRequests: [String: AuthoredPullRequest] = [:]
+    private(set) var upsertedAuthoredIDs: [String] = []
     private var failing: Set<PersistenceOperation> = []
 
-    init(items: [CollaborationItem] = [], seen: [String: String] = [:]) {
+    init(items: [CollaborationItem] = [], seen: [String: String] = [:], authoredPullRequests: [AuthoredPullRequest] = []) {
         for item in items { self.items[item.id] = item }
         self.seen = seen
+        for pr in authoredPullRequests { self.authoredPullRequests[pr.id] = pr }
     }
 
     func fail(_ operations: PersistenceOperation...) { failing.formUnion(operations) }
@@ -41,6 +44,19 @@ actor InMemoryTaskStore: TaskStore {
     func saveCursor(_ cursor: SyncCursor, for platform: PlatformKind) async throws { try check(.saveCursor); cursors[platform] = cursor }
     func loadAllUsageRuns() async throws -> [ReviewUsageRun] { try check(.loadAllUsageRuns); return Array(usageRuns.values) }
     func upsertUsageRun(_ run: ReviewUsageRun) async throws { try check(.upsertUsageRun); usageRuns[run.id] = run }
+    func loadAllAuthoredPullRequests() async throws -> [AuthoredPullRequest] {
+        try check(.loadAllAuthoredPullRequests)
+        return Array(authoredPullRequests.values)
+    }
+    func upsertAuthoredPullRequest(_ pullRequest: AuthoredPullRequest) async throws {
+        try check(.upsertAuthoredPullRequest)
+        authoredPullRequests[pullRequest.id] = pullRequest
+        upsertedAuthoredIDs.append(pullRequest.id)
+    }
+    func deleteAuthoredPullRequest(id: String) async throws {
+        try check(.deleteAuthoredPullRequest)
+        authoredPullRequests.removeValue(forKey: id)
+    }
 
     func item(_ id: String) -> CollaborationItem? { items[id] }
     func setCursor(_ cursor: SyncCursor, for platform: PlatformKind) { cursors[platform] = cursor }

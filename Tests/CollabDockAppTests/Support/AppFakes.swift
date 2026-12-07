@@ -70,6 +70,14 @@ final class RecordingSystemIntegration: SystemIntegrating {
     private(set) var handoffs: [String] = []
     func openSessionHandoff(handle: AgentSessionHandle, lodyWorkspace: String?) { handoffs.append(handle.sessionID) }
     func openLocalReport(path: String) {}
+    /// 「有人 review 了你的 PR」通知（只记录 enabled 时真正发出的）
+    private(set) var myPRNotifications: [(pullRequestID: String, event: MyPRReviewEvent)] = []
+    func postMyPRReviewNotification(for pullRequest: AuthoredPullRequest, event: MyPRReviewEvent, enabled: Bool) {
+        if enabled { myPRNotifications.append((pullRequest.id, event)) }
+    }
+    /// 在浏览器里打开过的链接（「在 GitHub 打开」）
+    private(set) var openedURLs: [URL] = []
+    func openExternalURL(_ url: URL) { openedURLs.append(url) }
 }
 
 final class FixedClock: ClockProviding, @unchecked Sendable {
@@ -97,9 +105,13 @@ actor MemoryTaskStore: TaskStore {
     private(set) var seen: [String: String] = [:]
     private var cursors: [PlatformKind: SyncCursor] = [:]
     private(set) var usage: [String: ReviewUsageRun] = [:]
+    private(set) var authored: [String: AuthoredPullRequest] = [:]
     private var failing: Set<PersistenceOperation> = []
 
-    init(items: [CollaborationItem] = []) { for i in items { self.items[i.id] = i } }
+    init(items: [CollaborationItem] = [], authored: [AuthoredPullRequest] = []) {
+        for i in items { self.items[i.id] = i }
+        for pr in authored { self.authored[pr.id] = pr }
+    }
 
     func fail(_ ops: PersistenceOperation...) { failing.formUnion(ops) }
     private func check(_ op: PersistenceOperation) throws { if failing.contains(op) { throw Failure(op: op) } }
@@ -113,6 +125,9 @@ actor MemoryTaskStore: TaskStore {
     func saveCursor(_ cursor: SyncCursor, for platform: PlatformKind) async throws { try check(.saveCursor); cursors[platform] = cursor }
     func loadAllUsageRuns() async throws -> [ReviewUsageRun] { try check(.loadAllUsageRuns); return Array(usage.values) }
     func upsertUsageRun(_ run: ReviewUsageRun) async throws { try check(.upsertUsageRun); usage[run.id] = run }
+    func loadAllAuthoredPullRequests() async throws -> [AuthoredPullRequest] { try check(.loadAllAuthoredPullRequests); return Array(authored.values) }
+    func upsertAuthoredPullRequest(_ pullRequest: AuthoredPullRequest) async throws { try check(.upsertAuthoredPullRequest); authored[pullRequest.id] = pullRequest }
+    func deleteAuthoredPullRequest(id: String) async throws { try check(.deleteAuthoredPullRequest); authored.removeValue(forKey: id) }
 }
 
 // MARK: - Connectors
@@ -147,16 +162,44 @@ struct ScriptedFetcher: PullRequestFetching {
     }
 }
 
+/// 「我的 PR」抓取器：按顺序吐出排队的结果，队列空了就一直返回 `fallback`
+final class ScriptedAuthoredFetcher: AuthoredPullRequestFetching, @unchecked Sendable {
+    private let lock = NSLock()
+    private var queue: [Result<AuthoredPRFetchResult, Error>]
+    private var _requests: [AuthoredPRFetchRequest] = []
+    private var _fallback: Result<AuthoredPRFetchResult, Error> = .success(AuthoredPRFetchResult())
+
+    init(_ results: [Result<AuthoredPRFetchResult, Error>] = []) { queue = results }
+
+    var requests: [AuthoredPRFetchRequest] { lock.withLock { _requests } }
+    var fetchCount: Int { lock.withLock { _requests.count } }
+    var fallback: Result<AuthoredPRFetchResult, Error> {
+        get { lock.withLock { _fallback } }
+        set { lock.withLock { _fallback = newValue } }
+    }
+    func enqueue(_ result: Result<AuthoredPRFetchResult, Error>) { lock.withLock { queue.append(result) } }
+
+    func fetchAuthoredPullRequests(_ request: AuthoredPRFetchRequest) async throws -> AuthoredPRFetchResult {
+        let next: Result<AuthoredPRFetchResult, Error> = lock.withLock {
+            _requests.append(request)
+            return queue.isEmpty ? _fallback : queue.removeFirst()
+        }
+        return try next.get()
+    }
+}
+
 struct FakeConnectorFactory: ConnectorFactory {
     var source: ScriptedSource = ScriptedSource()
     var status = ScriptedStatusQuery()
     var fetcher = ScriptedFetcher()
     var reactor = RecordingReactor()
+    var authored: ScriptedAuthoredFetcher? = ScriptedAuthoredFetcher()
 
     func makeSource(context: ConnectorBuildContext) -> (any CollaborationSource)? { source }
     func makePRStatusQuery(context: ConnectorBuildContext) -> (any PRStatusQuerying)? { status }
     func makePRFetcher(context: ConnectorBuildContext) -> (any PullRequestFetching)? { fetcher }
     func makePRReactor(context: ConnectorBuildContext) -> (any PullRequestReacting)? { reactor }
+    func makeAuthoredPRFetcher(context: ConnectorBuildContext) -> (any AuthoredPullRequestFetching)? { authored }
 }
 
 /// 记录「开始审查时加 👀」的调用
@@ -312,6 +355,47 @@ final class RecordingCanceller: SessionCancelling, @unchecked Sendable {
 // MARK: - Builders & helpers
 
 enum AppFixtures {
+    /// 我发起的 PR（「我的 PR」）
+    static func authoredPR(
+        repository: String = "acme/web",
+        number: Int = 512,
+        reviewers: [AuthoredReviewerState] = [],
+        reviewDecision: String? = nil,
+        updatedAt: String = "2026-12-07T07:00:00Z",
+        known: Set<String> = [],
+        unread: Set<String> = [],
+        state: AuthoredPRState = .open,
+        archivedAt: Date? = nil
+    ) -> AuthoredPullRequest {
+        AuthoredPullRequest(
+            repository: repository,
+            number: number,
+            title: "PR \(number)",
+            url: URL(string: "https://github.com/\(repository)/pull/\(number)")!,
+            isDraft: false,
+            state: state,
+            reviewDecision: reviewDecision,
+            reviewers: reviewers,
+            pendingReviewers: [],
+            commentCount: 0,
+            unresolvedThreadCount: 0,
+            updatedAt: updatedAt,
+            knownReviewKeys: known,
+            unreadReviewKeys: unread,
+            archivedAt: archivedAt
+        )
+    }
+
+    static func review(_ login: String, _ state: AuthoredReviewState, minutes: Double, body: String? = nil) -> AuthoredReviewerState {
+        AuthoredReviewerState(
+            login: login,
+            isBot: false,
+            state: state,
+            submittedAt: Date(timeIntervalSince1970: 1_800_000_000 + minutes * 60),
+            bodyExcerpt: body
+        )
+    }
+
     static func prItem(number: Int = 7, sha: String = "abc1234", status: CollaborationTaskStatus = .pendingConfirmation) -> CollaborationItem {
         CollaborationItem(
             id: "github:acme/backend#\(number):reviewRequested:\(sha)",
