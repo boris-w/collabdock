@@ -4,7 +4,7 @@ import Testing
 
 /// 假 GitHub 上「我发起的 PR」的远端状态：搜索结果 + 每个 PR 的 GraphQL 详情。
 /// GraphQL 响应按请求里的 `prN: repository(owner: "o", name: "n") { pullRequest(number: k)` 别名逐个回填，
-/// 所以实现可以自由决定批次与顺序。
+/// 所以实现可以自由决定批次与顺序；`reviews(last: N)` / `reviews(first: N)` 会像真 GitHub 一样截断 review 列表。
 final class RemoteAuthoredPRs: @unchecked Sendable {
     struct Remote {
         var updatedAt: String
@@ -59,6 +59,13 @@ final class RemoteAuthoredPRs: @unchecked Sendable {
         let pattern = #"(pr\d+):\s*repository\(owner:\s*"([^"]+)",\s*name:\s*"([^"]+)"\)\s*\{\s*pullRequest\(number:\s*(\d+)\)"#
         let regex = try! NSRegularExpression(pattern: pattern)
         let ns = query as NSString
+        func limit(_ pattern: String) -> Int? {
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let m = re.firstMatch(in: query, range: NSRange(location: 0, length: ns.length)) else { return nil }
+            return Int(ns.substring(with: m.range(at: 1)))
+        }
+        let lastN = limit(#"reviews\(\s*last:\s*(\d+)"#)
+        let firstN = limit(#"reviews\(\s*first:\s*(\d+)"#)
         var fields = [#""viewer": { "login": "me" }"#]
         for match in regex.matches(in: query, range: NSRange(location: 0, length: ns.length)) {
             let alias = ns.substring(with: match.range(at: 1))
@@ -68,11 +75,14 @@ final class RemoteAuthoredPRs: @unchecked Sendable {
                 continue
             }
             let (repo, number) = Self.split(key)
+            var reviews = remote.reviews
+            if let lastN { reviews = Array(reviews.suffix(lastN)) }
+            if let firstN { reviews = Array(reviews.prefix(firstN)) }
             fields.append(#"""
             "\#(alias)": { "pullRequest": {
               "title": "PR \#(number)", "url": "https://github.com/\#(repo)/pull/\#(number)",
               "state": "\#(remote.state)", "isDraft": false, "updatedAt": "\#(remote.updatedAt)", "reviewDecision": null,
-              "reviews": { "nodes": [\#(remote.reviews.joined(separator: ","))] },
+              "reviews": { "nodes": [\#(reviews.joined(separator: ","))] },
               "reviewRequests": { "nodes": [] },
               "comments": { "totalCount": 0 },
               "reviewThreads": { "totalCount": 0, "nodes": [] }
@@ -164,6 +174,62 @@ struct MyPRE2ETests {
         #expect(event.excerpt == "两处金额计算没处理时区")
         let stored = try #require(try await h.store.loadAllAuthoredPullRequests().first { $0.id == "acme/web#512" })
         #expect(stored.isUnread)
+    }
+
+    @Test("bob requests changes and then comments before the next sync: one 'requested changes' event, card shows changes requested")
+    func changesRequestedThenCommentEndToEnd() async throws {
+        let h = try Harness()
+        defer { h.cleanup() }
+        h.remote.set("acme/web#512", .init(updatedAt: "2026-12-07T07:00:00Z", reviews: [Self.aliceApproved]))
+        let first = try await h.sync([])
+
+        h.remote.update("acme/web#512") {
+            $0.updatedAt = "2026-12-07T07:42:00Z"
+            $0.reviews.append(RemoteAuthoredPRs.review("bob", "CHANGES_REQUESTED", "2026-12-07T07:30:00Z", "两处金额计算没处理时区"))
+            $0.reviews.append(RemoteAuthoredPRs.review("bob", "COMMENTED", "2026-12-07T07:42:00Z", "补充：测试也要加"))
+        }
+        let second = try await h.sync(first.pullRequests)
+
+        #expect(second.events.count == 1)
+        let event = try #require(second.events.first)
+        #expect(event.reviewer == "bob")
+        #expect(event.state == .changesRequested)
+        #expect(event.excerpt == "两处金额计算没处理时区")
+        let stored = try #require(try await h.store.loadAllAuthoredPullRequests().first { $0.id == "acme/web#512" })
+        #expect(stored.reviewers.first { $0.login == "bob" }?.state == .changesRequested)
+        #expect(stored.group == .changesRequested)
+
+        // 之后 bob 只是再评论一次：发一条「评论了」，卡片仍是「要求修改」
+        h.remote.update("acme/web#512") {
+            $0.updatedAt = "2026-12-07T08:10:00Z"
+            $0.reviews.append(RemoteAuthoredPRs.review("bob", "COMMENTED", "2026-12-07T08:10:00Z", "再补一句"))
+        }
+        let third = try await h.sync(second.pullRequests)
+        #expect(third.events.map(\.state) == [.commented])
+        #expect(third.events.first?.excerpt == "再补一句")
+        let after = try #require(third.pullRequests.first { $0.id == "acme/web#512" })
+        #expect(after.reviewers.first { $0.login == "bob" }?.state == .changesRequested)
+    }
+
+    @Test("Enough review history is fetched to see a request for changes behind several later comments")
+    func reviewHistoryDepth() async throws {
+        let h = try Harness()
+        defer { h.cleanup() }
+        h.remote.set("acme/web#512", .init(updatedAt: "2026-12-07T07:00:00Z"))
+        let first = try await h.sync([])
+
+        h.remote.update("acme/web#512") {
+            $0.updatedAt = "2026-12-07T09:00:00Z"
+            $0.reviews.append(RemoteAuthoredPRs.review("bob", "CHANGES_REQUESTED", "2026-12-07T07:30:00Z", "两处金额计算没处理时区"))
+            for minute in 10..<40 {
+                $0.reviews.append(RemoteAuthoredPRs.review("carol", "COMMENTED", "2026-12-07T08:\(minute):00Z", "nit \(minute)"))
+            }
+        }
+        let second = try await h.sync(first.pullRequests)
+
+        #expect(second.events.first { $0.reviewer == "bob" }?.state == .changesRequested, "31 reviews must fit in one fetch")
+        #expect(second.events.first { $0.reviewer == "carol" }?.excerpt == "nit 39")
+        #expect(second.events.count == 2)
     }
 
     @Test("Nothing changed on GitHub: no GraphQL request at all, nothing notified")

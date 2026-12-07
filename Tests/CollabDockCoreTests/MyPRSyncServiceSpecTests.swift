@@ -30,14 +30,14 @@ final class QueuedAuthoredFetcher: AuthoredPullRequestFetching, @unchecked Senda
 struct MyPRSyncServiceSpecTests {
     static let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-    static func review(_ login: String, _ state: AuthoredReviewState, at minutes: Double, body: String? = nil) -> AuthoredReviewerState {
-        AuthoredReviewerState(login: login, isBot: false, state: state, submittedAt: t0.addingTimeInterval(minutes * 60), bodyExcerpt: body)
+    static func review(_ login: String, _ state: AuthoredReviewState, at minutes: Double, body: String? = nil) -> AuthoredReview {
+        AuthoredReview(login: login, isBot: false, state: state, submittedAt: t0.addingTimeInterval(minutes * 60), bodyExcerpt: body)
     }
 
     static func pr(
         _ repository: String = "acme/web",
         _ number: Int = 512,
-        reviewers: [AuthoredReviewerState] = [],
+        reviews: [AuthoredReview] = [],
         updatedAt: String = "2026-12-07T07:00:00Z",
         known: Set<String> = [],
         unread: Set<String> = [],
@@ -52,7 +52,7 @@ struct MyPRSyncServiceSpecTests {
             isDraft: false,
             state: state,
             reviewDecision: nil,
-            reviewers: reviewers,
+            reviews: reviews,
             pendingReviewers: [],
             commentCount: 0,
             unresolvedThreadCount: 0,
@@ -70,7 +70,7 @@ struct MyPRSyncServiceSpecTests {
         let alice = Self.review("alice", .approved, at: 1)
         let fetcher = QueuedAuthoredFetcher([.success(AuthoredPRFetchResult(
             viewerLogin: "me",
-            refreshed: [Self.pr(reviewers: [alice]), Self.pr("acme/api", 498)]
+            refreshed: [Self.pr(reviews: [alice]), Self.pr("acme/api", 498)]
         ))])
         let store = InMemoryTaskStore()
         let service = MyPRSyncService(fetcher: fetcher, store: store, clock: TestClock(Self.t0))
@@ -90,11 +90,11 @@ struct MyPRSyncServiceSpecTests {
     @Test("Later sync: the request carries fingerprints of open PRs; a new review yields one event, an unread PR, and a write")
     func newReview() async throws {
         let alice = Self.review("alice", .approved, at: 1)
-        let existing = [Self.pr(reviewers: [alice], known: [alice.reviewKey]), Self.pr("acme/api", 498, updatedAt: "2026-12-06T10:00:00Z")]
+        let existing = [Self.pr(reviews: [alice], known: [alice.reviewKey]), Self.pr("acme/api", 498, updatedAt: "2026-12-06T10:00:00Z")]
         let bob = Self.review("bob", .changesRequested, at: 30, body: "两处金额计算没处理时区")
         let fetcher = QueuedAuthoredFetcher([.success(AuthoredPRFetchResult(
             viewerLogin: "me",
-            refreshed: [Self.pr(reviewers: [bob, alice], updatedAt: "2026-12-07T07:42:00Z")],
+            refreshed: [Self.pr(reviews: [bob, alice], updatedAt: "2026-12-07T07:42:00Z")],
             unchangedOpenIDs: ["acme/api#498"]
         ))])
         let store = InMemoryTaskStore(authoredPullRequests: existing)
@@ -120,7 +120,7 @@ struct MyPRSyncServiceSpecTests {
     @Test("Merged or closed PRs get their final state and are archived now, without review notifications")
     func archivesFinishedPRs() async throws {
         let bob = Self.review("bob", .changesRequested, at: 30)
-        let existing = [Self.pr(reviewers: [bob], known: [bob.reviewKey], unread: [bob.reviewKey]), Self.pr("acme/api", 498)]
+        let existing = [Self.pr(reviews: [bob], known: [bob.reviewKey], unread: [bob.reviewKey]), Self.pr("acme/api", 498)]
         let fetcher = QueuedAuthoredFetcher([.success(AuthoredPRFetchResult(finalStates: ["acme/web#512": .merged, "acme/api#498": .closed]))])
         let store = InMemoryTaskStore(authoredPullRequests: existing)
         let clock = TestClock(Self.t0.addingTimeInterval(3600))
@@ -198,7 +198,7 @@ struct MyPRSyncServiceSpecTests {
     func viewerFallback() async throws {
         let existing = [Self.pr()]
         let mine = Self.review("me", .commented, at: 5)
-        let fetcher = QueuedAuthoredFetcher([.success(AuthoredPRFetchResult(viewerLogin: nil, refreshed: [Self.pr(reviewers: [mine], updatedAt: "2026-12-07T08:00:00Z")]))])
+        let fetcher = QueuedAuthoredFetcher([.success(AuthoredPRFetchResult(viewerLogin: nil, refreshed: [Self.pr(reviews: [mine], updatedAt: "2026-12-07T08:00:00Z")]))])
         let service = MyPRSyncService(fetcher: fetcher, store: InMemoryTaskStore(authoredPullRequests: existing), clock: TestClock(Self.t0))
 
         let result = try await service.sync(existing: existing, settings: MyPRSettings(), viewerLogin: "me")
@@ -217,7 +217,7 @@ struct MyPRSyncServiceSpecTests {
         let path = dir.appendingPathComponent("store.sqlite").path
 
         let bob = Self.review("bob", .changesRequested, at: 30, body: "两处金额计算没处理时区")
-        var web = Self.pr(reviewers: [bob], known: [bob.reviewKey], unread: [bob.reviewKey])
+        var web = Self.pr(reviews: [bob], known: [bob.reviewKey], unread: [bob.reviewKey])
         let api = Self.pr("acme/api", 498)
 
         let store = try SQLiteTaskStore(databasePath: path)

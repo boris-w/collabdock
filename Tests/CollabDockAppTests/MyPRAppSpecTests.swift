@@ -56,8 +56,8 @@ struct MyPRAppSpecTests {
         let fetcher = ScriptedAuthoredFetcher([.success(AuthoredPRFetchResult(
             viewerLogin: "me",
             refreshed: [
-                AppFixtures.authoredPR(reviewers: [Self.bob], reviewDecision: "CHANGES_REQUESTED"),
-                AppFixtures.authoredPR(repository: "acme/api", number: 498, reviewers: [Self.alice], reviewDecision: "APPROVED"),
+                AppFixtures.authoredPR(reviews: [Self.bob], reviewDecision: "CHANGES_REQUESTED"),
+                AppFixtures.authoredPR(repository: "acme/api", number: 498, reviews: [Self.alice], reviewDecision: "APPROVED"),
             ]
         ))])
         let h = harness(fetcher: fetcher)
@@ -74,8 +74,8 @@ struct MyPRAppSpecTests {
     @Test("A new review posts one notification, marks the PR unread, and counts toward the tab badge")
     func newReviewNotifies() async throws {
         let fetcher = ScriptedAuthoredFetcher([
-            .success(AuthoredPRFetchResult(viewerLogin: "me", refreshed: [AppFixtures.authoredPR(reviewers: [Self.alice])])),
-            .success(AuthoredPRFetchResult(viewerLogin: "me", refreshed: [AppFixtures.authoredPR(reviewers: [Self.bob, Self.alice], updatedAt: "2026-12-07T07:42:00Z")])),
+            .success(AuthoredPRFetchResult(viewerLogin: "me", refreshed: [AppFixtures.authoredPR(reviews: [Self.alice])])),
+            .success(AuthoredPRFetchResult(viewerLogin: "me", refreshed: [AppFixtures.authoredPR(reviews: [Self.bob, Self.alice], updatedAt: "2026-12-07T07:42:00Z")])),
         ])
         let h = harness(fetcher: fetcher)
 
@@ -98,7 +98,7 @@ struct MyPRAppSpecTests {
         settings.notificationsEnabled = false
         let fetcher = ScriptedAuthoredFetcher([
             .success(AuthoredPRFetchResult(viewerLogin: "me", refreshed: [AppFixtures.authoredPR()])),
-            .success(AuthoredPRFetchResult(viewerLogin: "me", refreshed: [AppFixtures.authoredPR(reviewers: [Self.bob], updatedAt: "2026-12-07T07:42:00Z")])),
+            .success(AuthoredPRFetchResult(viewerLogin: "me", refreshed: [AppFixtures.authoredPR(reviews: [Self.bob], updatedAt: "2026-12-07T07:42:00Z")])),
         ])
         let h = harness(settings: settings, fetcher: fetcher)
 
@@ -149,7 +149,7 @@ struct MyPRAppSpecTests {
 
     @Test("Opening the card, opening it on GitHub, or marking it read clears unread and is saved")
     func readActions() async throws {
-        let unread = { (n: Int) in AppFixtures.authoredPR(number: n, reviewers: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey]) }
+        let unread = { (n: Int) in AppFixtures.authoredPR(number: n, reviews: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey]) }
         let h = harness(store: MemoryTaskStore(authored: [unread(1), unread(2), unread(3)]))
         await h.coordinator.loadPersistedItems()
         #expect(h.coordinator.myPRUnreadCount == 3)
@@ -170,7 +170,7 @@ struct MyPRAppSpecTests {
 
     @Test("Clicking a my-PR notification opens that PR in the My PRs tab and marks it read")
     func notificationClick() async throws {
-        let pr = AppFixtures.authoredPR(reviewers: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
+        let pr = AppFixtures.authoredPR(reviews: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
         let h = harness(store: MemoryTaskStore(authored: [pr]))
         await h.coordinator.loadPersistedItems()
 
@@ -217,7 +217,7 @@ struct MyPRAppSpecTests {
 
     @Test("Saved PRs are restored on launch, unread state included")
     func restoresOnLaunch() async throws {
-        let unread = AppFixtures.authoredPR(reviewers: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
+        let unread = AppFixtures.authoredPR(reviews: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
         let h = harness(store: MemoryTaskStore(authored: [unread, AppFixtures.authoredPR(repository: "acme/api", number: 498)]))
 
         await h.coordinator.loadPersistedItems()
@@ -229,7 +229,7 @@ struct MyPRAppSpecTests {
     @Test("A failed check keeps what is already shown")
     func failureKeepsData() async throws {
         struct Boom: Error {}
-        let pr = AppFixtures.authoredPR(reviewers: [Self.alice], known: [Self.alice.reviewKey])
+        let pr = AppFixtures.authoredPR(reviews: [Self.alice], known: [Self.alice.reviewKey])
         let fetcher = ScriptedAuthoredFetcher([.failure(Boom())])
         let h = harness(store: MemoryTaskStore(authored: [pr]), fetcher: fetcher)
         await h.coordinator.loadPersistedItems()
@@ -245,7 +245,7 @@ struct MyPRAppSpecTests {
     func trackingOff() async throws {
         var settings = AppSettings()
         settings.myPRs.isEnabled = false
-        let unread = AppFixtures.authoredPR(reviewers: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
+        let unread = AppFixtures.authoredPR(reviews: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
         let h = harness(settings: settings, store: MemoryTaskStore(authored: [unread]))
         await h.coordinator.loadPersistedItems()
 
@@ -262,7 +262,7 @@ struct MyPRAppSpecTests {
         var settings = AppSettings()
         settings.myPRs.limitToRepositories = true
         settings.myPRs.repositories = ["acme/api"]
-        let unreadWeb = AppFixtures.authoredPR(reviewers: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
+        let unreadWeb = AppFixtures.authoredPR(reviews: [Self.bob], known: [Self.bob.reviewKey], unread: [Self.bob.reviewKey])
         let api = AppFixtures.authoredPR(repository: "acme/api", number: 498)
         let h = harness(settings: settings, store: MemoryTaskStore(authored: [unreadWeb, api]))
         await h.coordinator.loadPersistedItems()

@@ -15,7 +15,7 @@ struct MyPRGitHubSpecTests {
         (key: "acme/api#498", repository: "acme/api", number: 498),
     ]
 
-    /// pr0：bob 先评论后要求修改、alice 通过、dave 的 PENDING 草稿、机器人、我自己的回复；
+    /// pr0：bob 先要求修改、后来又补了一条评论；alice 通过；dave 的 PENDING 草稿；机器人；我自己的回复；
     /// 待 review：用户 carol + 团队 Platform；2 条普通评论 + 4 个 review thread（3 个未解决）。
     /// pr1：Draft，没有任何 review。
     static let payload = #"""
@@ -29,11 +29,11 @@ struct MyPRGitHubSpecTests {
           "updatedAt": "2026-12-07T07:42:00Z",
           "reviewDecision": "CHANGES_REQUESTED",
           "reviews": { "nodes": [
-            { "state": "COMMENTED", "submittedAt": "2026-12-07T06:00:00Z", "body": "先看了一半", "author": { "__typename": "User", "login": "bob" } },
+            { "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-07T06:00:00Z", "body": "\n\n  两处金额计算没处理时区  \n详见行内评论", "author": { "__typename": "User", "login": "bob" } },
             { "state": "APPROVED", "submittedAt": "2026-12-07T06:30:00Z", "body": "", "author": { "__typename": "User", "login": "alice" } },
             { "state": "COMMENTED", "submittedAt": "2026-12-07T06:40:00Z", "body": "Coverage report: 91%", "author": { "__typename": "Bot", "login": "ci-reporter" } },
             { "state": "COMMENTED", "submittedAt": "2026-12-07T06:50:00Z", "body": "thanks, fixing", "author": { "__typename": "User", "login": "me" } },
-            { "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-07T07:42:00Z", "body": "\n\n  两处金额计算没处理时区  \n详见行内评论", "author": { "__typename": "User", "login": "bob" } },
+            { "state": "COMMENTED", "submittedAt": "2026-12-07T07:42:00Z", "body": "补充：测试也要加", "author": { "__typename": "User", "login": "bob" } },
             { "state": "PENDING", "submittedAt": null, "body": "draft notes", "author": { "__typename": "User", "login": "dave" } }
           ] },
           "reviewRequests": { "nodes": [
@@ -89,22 +89,31 @@ struct MyPRGitHubSpecTests {
         let api = try #require(parsed.pullRequests["acme/api#498"])
         #expect(api.isDraft)
         #expect(api.reviewDecision == nil)
-        #expect(api.reviewers.isEmpty)
+        #expect(api.reviews.isEmpty)
         #expect(api.pendingReviewers.isEmpty)
     }
 
-    @Test("Reviewers: latest review per person, newest first; the viewer and PENDING drafts are left out; bots are flagged")
-    func parsesReviewers() throws {
+    @Test("Reviews: every recent review is kept in order (the viewer's and PENDING ones left out) with a first-line excerpt; bots are flagged")
+    func parsesReviews() throws {
         let web = try #require(Self.parse().pullRequests["acme/web#512"])
-        #expect(web.reviewers.map(\.login) == ["bob", "ci-reporter", "alice"])
-        #expect(web.reviewers.map(\.state) == [.changesRequested, .commented, .approved])
-        #expect(web.reviewers.map(\.isBot) == [false, true, false])
+        #expect(web.reviews.map(\.login) == ["bob", "alice", "ci-reporter", "bob"], "oldest first, as GitHub returns them")
+        #expect(web.reviews.map(\.state) == [.changesRequested, .approved, .commented, .commented])
+        #expect(web.reviews.map(\.isBot) == [false, false, true, false])
 
-        let bob = try #require(web.reviewers.first)
-        #expect(bob.submittedAt == ISO8601DateFormatter().date(from: "2026-12-07T07:42:00Z"))
-        #expect(bob.bodyExcerpt == "两处金额计算没处理时区", "first non-empty line, trimmed")
-        let alice = try #require(web.reviewers.last)
+        let bobCR = try #require(web.reviews.first)
+        #expect(bobCR.submittedAt == ISO8601DateFormatter().date(from: "2026-12-07T06:00:00Z"))
+        #expect(bobCR.bodyExcerpt == "两处金额计算没处理时区", "first non-empty line, trimmed")
+        #expect(web.reviews.last?.bodyExcerpt == "补充：测试也要加")
+        let alice = try #require(web.reviews.first { $0.login == "alice" })
         #expect(alice.bodyExcerpt == nil, "an empty body has no excerpt")
+    }
+
+    @Test("Card state from parsed reviews: bob's later comment does not cancel his request for changes")
+    func parsedCardState() throws {
+        let web = try #require(Self.parse().pullRequests["acme/web#512"])
+        #expect(web.reviewers.map(\.login) == ["bob", "ci-reporter", "alice"], "most recent activity first")
+        #expect(web.reviewers.map(\.state) == [.changesRequested, .commented, .approved])
+        #expect(web.group == .changesRequested)
     }
 
     @Test("A login ending in [bot] counts as a bot even when GraphQL reports a User")
@@ -114,7 +123,7 @@ struct MyPRGitHubSpecTests {
             with: #"{ "__typename": "User", "login": "renovate[bot]" }"#
         )
         let web = try #require(Self.parse(json).pullRequests["acme/web#512"])
-        let bot = try #require(web.reviewers.first { $0.login == "renovate[bot]" })
+        let bot = try #require(web.reviews.first { $0.login == "renovate[bot]" })
         #expect(bot.isBot)
     }
 
@@ -147,7 +156,7 @@ struct MyPRGitHubSpecTests {
     func excerptTruncation() throws {
         let long = String(repeating: "很", count: 130)
         let json = Self.payload.replacingOccurrences(of: #"\n\n  两处金额计算没处理时区  \n详见行内评论"#, with: long)
-        let bob = try #require(Self.parse(json).pullRequests["acme/web#512"]?.reviewers.first { $0.login == "bob" })
+        let bob = try #require(Self.parse(json).pullRequests["acme/web#512"]?.reviews.first { $0.login == "bob" && $0.state == .changesRequested })
         #expect(bob.bodyExcerpt == String(repeating: "很", count: 120) + "…")
     }
 

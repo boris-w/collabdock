@@ -359,7 +359,7 @@ enum AppFixtures {
     static func authoredPR(
         repository: String = "acme/web",
         number: Int = 512,
-        reviewers: [AuthoredReviewerState] = [],
+        reviews: [AuthoredReview] = [],
         reviewDecision: String? = nil,
         updatedAt: String = "2026-12-07T07:00:00Z",
         known: Set<String> = [],
@@ -375,7 +375,7 @@ enum AppFixtures {
             isDraft: false,
             state: state,
             reviewDecision: reviewDecision,
-            reviewers: reviewers,
+            reviews: reviews,
             pendingReviewers: [],
             commentCount: 0,
             unresolvedThreadCount: 0,
@@ -386,8 +386,8 @@ enum AppFixtures {
         )
     }
 
-    static func review(_ login: String, _ state: AuthoredReviewState, minutes: Double, body: String? = nil) -> AuthoredReviewerState {
-        AuthoredReviewerState(
+    static func review(_ login: String, _ state: AuthoredReviewState, minutes: Double, body: String? = nil) -> AuthoredReview {
+        AuthoredReview(
             login: login,
             isBot: false,
             state: state,
