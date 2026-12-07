@@ -26,10 +26,12 @@ public protocol SystemIntegrating: AnyObject {
     func applyInterfaceLanguage(_ appleLanguages: [String]?)
     func relaunchApplication()
     func openSessionHandoff(handle: AgentSessionHandle, lodyWorkspace: String?)
+    func showMenuBarPanel()
 }
 
 public extension SystemIntegrating {
     func relaunchApplication() {}
+    func showMenuBarPanel() {}
 }
 
 /// macOS 原生系统集成服务：UNUserNotificationCenter 通知、SMAppService 开机自启、一键接管会话与打开本地报告（关联 REQ-004, REQ-010, TASK-010, TASK-015）
@@ -46,6 +48,10 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
 
     public var onNotificationSelectedItem: ((String) -> Void)?
     public var onNotificationAction: ((String, NotificationAction) -> Void)?
+    public var onNotificationMarkRead: ((String) -> Void)?
+
+    private weak var trackedMenuBarPanelWindow: NSWindow?
+    private var pendingPanelRevealTask: Task<Void, Never>?
 
     private var isRunningInsideAppBundle: Bool {
         Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
@@ -212,15 +218,126 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
             case Self.stopReviewActionID:
                 self.onNotificationAction?(itemID, .stop)
             case Self.openMyPRGitHubActionID:
-                self.onNotificationSelectedItem?(itemID)
+                self.onNotificationMarkRead?(itemID)
                 if let urlString = externalURLString, let url = URL(string: urlString) {
                     self.openExternalURL(url)
                 }
+            case UNNotificationDismissActionIdentifier:
+                break
             default:
-                NSApp.activate(ignoringOtherApps: true)
+                // UNNotificationDefaultActionIdentifier 及「查看」动作：交由 AppCoordinator 路由并弹出菜单栏面板
                 self.onNotificationSelectedItem?(itemID)
             }
         }
+    }
+
+    // MARK: - 菜单栏面板弹出（SwiftUI MenuBarExtra(.window) 无公开打开 API）
+
+    /// 记录承载 `MenuBarContentView` 的 MenuBarExtra 面板窗口，便于精确判断其当前是否可见
+    func registerMenuBarPanelWindow(_ window: NSWindow?) {
+        guard let window else { return }
+        let className = String(describing: type(of: window))
+        if className.contains("MenuBarExtra") || window is NSPanel {
+            trackedMenuBarPanelWindow = window
+        }
+    }
+
+    public func showMenuBarPanel() {
+        pendingPanelRevealTask?.cancel()
+        pendingPanelRevealTask = nil
+
+        let wasActive = NSApp.isActive && !NSApp.isHidden
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if let panel = visibleMenuBarPanelWindow() {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        if wasActive {
+            clickStatusBarButtonIfPanelHidden()
+            return
+        }
+        // LSUIElement 应用从后台被通知激活时，NSApp.activate 需要短暂与 WindowServer 完成切换；
+        // 若在应用尚未成为前台时立刻 performClick，MenuBarExtraWindow 弹出后会立即自动收起。
+        pendingPanelRevealTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let deadline = ContinuousClock.now + .milliseconds(350)
+            while (!NSApp.isActive || NSApp.isHidden) && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(25))
+                if Task.isCancelled { return }
+            }
+            guard !Task.isCancelled else { return }
+            self.pendingPanelRevealTask = nil
+            NSApp.activate(ignoringOtherApps: true)
+            self.clickStatusBarButtonIfPanelHidden()
+        }
+    }
+
+    private func clickStatusBarButtonIfPanelHidden() {
+        if let panel = visibleMenuBarPanelWindow() {
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        findStatusBarButton()?.performClick(nil)
+    }
+
+    private func visibleMenuBarPanelWindow() -> NSWindow? {
+        if let tracked = trackedMenuBarPanelWindow, tracked.isVisible {
+            return tracked
+        }
+        for window in NSApp.windows where window.isVisible {
+            let className = String(describing: type(of: window))
+            if className.contains("MenuBarExtra") {
+                trackedMenuBarPanelWindow = window
+                return window
+            }
+        }
+        return nil
+    }
+
+    private func findStatusBarButton() -> NSStatusBarButton? {
+        var candidates: [(window: NSWindow, button: NSStatusBarButton)] = []
+        for window in NSApp.windows {
+            let className = String(describing: type(of: window))
+            guard className.contains("NSStatusBarWindow"),
+                  let contentView = window.contentView,
+                  let button = findSubview(ofType: NSStatusBarButton.self, in: contentView) else {
+                continue
+            }
+            candidates.append((window, button))
+        }
+        guard !candidates.isEmpty else { return nil }
+
+        let mouseLocation = NSEvent.mouseLocation
+        if let mouseScreen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }),
+           let match = candidates.first(where: { $0.window.screen == mouseScreen && mouseScreen.frame.intersects($0.window.frame) }) {
+            return match.button
+        }
+        if let mainScreen = NSScreen.main,
+           let match = candidates.first(where: { $0.window.screen == mainScreen && mainScreen.frame.intersects($0.window.frame) }) {
+            return match.button
+        }
+        if let onScreen = candidates.first(where: { candidate in
+            guard let screen = candidate.window.screen else { return false }
+            return screen.frame.intersects(candidate.window.frame)
+        }) {
+            return onScreen.button
+        }
+        return candidates.first?.button
+    }
+
+    private func findSubview<T: NSView>(ofType type: T.Type, in root: NSView) -> T? {
+        if let match = root as? T {
+            return match
+        }
+        for subview in root.subviews {
+            if let match = findSubview(ofType: type, in: subview) {
+                return match
+            }
+        }
+        return nil
     }
 
     // MARK: - 开机自启（SMAppService）

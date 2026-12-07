@@ -61,3 +61,9 @@ make test-e2e    # 端到端（假 GitHub + 假 CLI + 真实临时 git 仓库，
 make coverage    # 全部测试 + Core 覆盖率门槛（CI 使用）
 make snapshots   # 渲染 README 截图到 docs/images（DEBUG）
 ```
+
+在 worktree 里执行 `make app` 或启动打包产物做冒烟测试后，删除 worktree 前务必先从 LaunchServices 注销这份临时 App，避免残留登记导致 macOS 通知中心拿到旧图标：
+
+```bash
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <worktree>/build/CollabDock.app
+```

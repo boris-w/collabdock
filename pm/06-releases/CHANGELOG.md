@@ -18,6 +18,10 @@
   - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
 
 ### Fixed
+- **修复点击通知没有弹出菜单栏面板的问题** (`PR #32`)：
+  - `SystemIntegrating` 新增 `showMenuBarPanel()`，`AppCoordinator` 在 `onNotificationSelectedItem` 中点击通知正文时主动弹出菜单栏面板并路由到对应卡片（收件箱活跃卡片切至收件箱并打开详情、「我的 PR」切至「我的 PR」并打开详情、已删除/已归档卡片仅弹出面板且不留悬空详情请求）；通知动作按钮（打开 Lody / 停止 / 在 GitHub 打开）照旧直接执行，不弹面板。
+  - `SystemIntegrationService.showMenuBarPanel()` 先激活应用（处理 `LSUIElement` 后台异步激活及隐藏态），通过窗口追踪与 `MenuBarExtra` 窗口检测判断面板是否已可见——已可见时直接置前不误关，未可见时优先在当前屏幕的 `NSStatusBarWindow` 中触发 `NSStatusBarButton.performClick(nil)`。
+  - `MenuBarContentView` 对 `requestedDetailItemID` / `requestedMyPRDetailID` 的 `.onChange` 启用 `initial: true`，确保应用启动后首次通过点通知冷打开面板时也能直达对应详情页。
 - **修复续聊已归档 Lody 会话直接失败的问题：自动先恢复再续聊，无法恢复时回退新开会话** (`PR #30`)：
   - `LodyBackend.execute` 仅针对续聊原 Lody 会话（`continueSessionIncremental` 且上一轮 Lody 会话 ID 非空）先执行 `lody session show <id> --json [--workspace]`（容忍 JSON 前的非 JSON 传输日志行），检测到 `session.isArchived == true` 时提示「原 Lody 会话已归档，正在恢复…」并执行 `lody session restore <id> --json [--workspace]` 后再 `session chat`；若 `show` 失败或不可解析则不阻塞、照常 `chat`；若 `chat` 仍报 `"archived"` 则仅重试一次 `restore` + `chat`（绝不死循环）。
   - 恢复失败时改用复审模板（`.freshSessionIncremental`）新开 Lody 会话并在 `AgentRunResult.fellBackToNewSession` 标记为 `true`，不沿用旧会话 ID；所有子命令均显式传会话 ID、在中性临时目录启动、剥离宿主敏感环境变量并提取 JSON 错误。

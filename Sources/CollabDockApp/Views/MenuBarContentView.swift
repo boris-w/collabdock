@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import CollabDockCore
 
@@ -85,8 +86,9 @@ public struct MenuBarContentView: View {
             }
         }
         .frame(width: CDTheme.popoverWidth)
+        .background(MenuBarPanelWindowTracker())
         .animation(.snappy(duration: 0.2), value: activeDetailItemID != nil || activeMyPRDetailID != nil || showQuickStats)
-        .onChange(of: coordinator.requestedDetailItemID) { _, newID in
+        .onChange(of: coordinator.requestedDetailItemID, initial: true) { _, newID in
             if let newID {
                 withAnimation(.snappy(duration: 0.2)) {
                     showQuickStats = false
@@ -96,7 +98,7 @@ public struct MenuBarContentView: View {
                 coordinator.requestedDetailItemID = nil
             }
         }
-        .onChange(of: coordinator.requestedMyPRDetailID) { _, newID in
+        .onChange(of: coordinator.requestedMyPRDetailID, initial: true) { _, newID in
             if let newID {
                 withAnimation(.snappy(duration: 0.2)) {
                     showQuickStats = false
@@ -1214,6 +1216,24 @@ private struct CompletedItemRowView: View {
             withAnimation(.easeInOut(duration: 0.12)) {
                 isHovering = hovering
             }
+        }
+    }
+}
+
+/// 记录承载 `MenuBarContentView` 的 MenuBarExtra 面板窗口，供 `SystemIntegrationService.showMenuBarPanel()` 判断面板是否已可见。
+private struct MenuBarPanelWindowTracker: NSViewRepresentable {
+    func makeNSView(context: Context) -> TrackingView {
+        TrackingView()
+    }
+
+    func updateNSView(_ nsView: TrackingView, context: Context) {
+        SystemIntegrationService.shared.registerMenuBarPanelWindow(nsView.window)
+    }
+
+    final class TrackingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            SystemIntegrationService.shared.registerMenuBarPanelWindow(window)
         }
     }
 }
