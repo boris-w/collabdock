@@ -70,6 +70,9 @@ final class RecordingSystemIntegration: SystemIntegrating {
     private(set) var handoffs: [String] = []
     func openSessionHandoff(handle: AgentSessionHandle, lodyWorkspace: String?) { handoffs.append(handle.sessionID) }
     func openLocalReport(path: String) {}
+    /// 主动弹出菜单栏面板的次数（点击通知时应调用）
+    private(set) var panelOpenRequests = 0
+    func showMenuBarPanel() { panelOpenRequests += 1 }
     /// 「有人 review 了你的 PR」通知（只记录 enabled 时真正发出的）
     private(set) var myPRNotifications: [(pullRequestID: String, event: MyPRReviewEvent)] = []
     func postMyPRReviewNotification(for pullRequest: AuthoredPullRequest, event: MyPRReviewEvent, enabled: Bool) {

@@ -209,10 +209,21 @@ public final class AppCoordinator {
             self.systemIntegration.onNotificationSelectedItem = { [weak self] itemID in
                 guard let self else { return }
                 if self.authoredPullRequests.contains(where: { $0.id == itemID }) {
+                    self.requestedDetailItemID = nil
                     self.openMyPRDetail(id: itemID)
-                } else {
+                } else if self.items.contains(where: { $0.id == itemID && $0.status.isInboxActive }) {
+                    self.requestedMyPRDetailID = nil
                     self.selectedTab = .inbox
                     self.requestedDetailItemID = itemID
+                } else {
+                    self.requestedDetailItemID = nil
+                    self.requestedMyPRDetailID = nil
+                }
+                self.systemIntegration.showMenuBarPanel()
+            }
+            if let service = self.systemIntegration as? SystemIntegrationService {
+                service.onNotificationMarkRead = { [weak self] itemID in
+                    self?.markMyPRRead(id: itemID)
                 }
             }
             self.systemIntegration.onNotificationAction = { [weak self] itemID, action in
