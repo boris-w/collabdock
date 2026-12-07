@@ -55,44 +55,168 @@ public enum AgentRunnerError: Error, LocalizedError {
 
 /// 线程安全的可取消进程控制器（用于菜单栏实时「中止」正在运行的 AI 进程组）
 public final class ProcessCancellationToken: @unchecked Sendable {
+    private static let sigkillGraceInterval: DispatchTimeInterval = .milliseconds(1_500)
+
+    private struct KillTarget {
+        let pgid: pid_t?
+        let process: Process
+        let generation: UInt64
+    }
+
     private let lock = NSLock()
     private var process: Process?
+    private var processGroupID: pid_t?
+    private var generation: UInt64 = 0
+    private var didInitiateKill = false
     private var isCancelledFlag = false
 
     public init() {}
 
+    /// 绑定本次运行的子进程；若调用方在 `process.run()` 之后绑定，同时记录进程组 ID。
     public func bind(_ process: Process) {
-        lock.lock()
-        defer { lock.unlock() }
-        self.process = process
-        if isCancelledFlag, process.isRunning {
-            killProcessGroup(process)
+        let target: KillTarget? = lock.withLock {
+            self.process = process
+            self.processGroupID = nil
+            self.didInitiateKill = false
+            self.generation &+= 1
+
+            let pid = process.processIdentifier
+            if pid > 0 {
+                self.processGroupID = Self.resolveProcessGroupID(for: pid)
+            }
+            guard self.isCancelledFlag, (self.processGroupID != nil || pid > 0) else {
+                return nil
+            }
+            self.didInitiateKill = true
+            return KillTarget(
+                pgid: self.processGroupID,
+                process: process,
+                generation: self.generation
+            )
+        }
+        if let target {
+            terminateProcessGroup(target)
+        }
+    }
+
+    /// 在 `process.run()` 成功后立即记录其进程组 ID（`getpgid(pid)`）；
+    /// 若在 `bind` 与 `process.run()` 之间已取消，立刻中止整个进程组。
+    public func recordStartedProcess(_ process: Process) {
+        let target: KillTarget? = lock.withLock {
+            guard self.process === process else { return nil }
+            let pid = process.processIdentifier
+            if pid > 0 {
+                self.processGroupID = Self.resolveProcessGroupID(for: pid)
+            }
+            guard self.isCancelledFlag, !self.didInitiateKill else {
+                return nil
+            }
+            self.didInitiateKill = true
+            return KillTarget(
+                pgid: self.processGroupID,
+                process: process,
+                generation: self.generation
+            )
+        }
+        if let target {
+            terminateProcessGroup(target)
+        }
+    }
+
+    /// 进程及输出管道读取完成后解绑，防止结束后再次 `cancel()` 或延时 SIGKILL 误伤已被复用的 pgid。
+    public func unbind(_ process: Process) {
+        lock.withLock {
+            guard self.process === process else { return }
+            self.process = nil
+            self.processGroupID = nil
+            self.didInitiateKill = false
+            self.generation &+= 1
         }
     }
 
     public func cancel() {
-        lock.lock()
-        isCancelledFlag = true
-        let active = process
-        lock.unlock()
-        if let active, active.isRunning {
-            killProcessGroup(active)
+        let target: KillTarget? = lock.withLock {
+            self.isCancelledFlag = true
+            guard let active = self.process, !self.didInitiateKill else {
+                return nil
+            }
+            let pid = active.processIdentifier
+            if self.processGroupID == nil, pid > 0 {
+                self.processGroupID = Self.resolveProcessGroupID(for: pid)
+            }
+            // 若 cancel 发生在 bind 之后、process.run() 之前（pid 仍为 0），留待 recordStartedProcess 立刻补杀
+            guard self.processGroupID != nil || pid > 0 else {
+                return nil
+            }
+            self.didInitiateKill = true
+            return KillTarget(
+                pgid: self.processGroupID,
+                process: active,
+                generation: self.generation
+            )
+        }
+        if let target {
+            terminateProcessGroup(target)
         }
     }
 
     public var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return isCancelledFlag
+        lock.withLock { isCancelledFlag }
     }
 
-    private func killProcessGroup(_ process: Process) {
-        let pid = process.processIdentifier
-        if pid > 0 {
-            // 向子进程发送终止信号
-            kill(pid, SIGTERM)
+    private func terminateProcessGroup(_ target: KillTarget) {
+        if let pgid = target.pgid, Self.isSafeForeignProcessGroup(pgid) {
+            _ = killpg(pgid, SIGTERM)
+            scheduleSigkillEscalation(pgid: pgid, generation: target.generation)
+            return
         }
-        process.terminate()
+        // 兜底：若无法确认与宿主进程组隔离，仅终止该子进程自身，绝不向宿主进程组发信号
+        if target.process.isRunning {
+            target.process.terminate()
+        }
+    }
+
+    private func scheduleSigkillEscalation(pgid: pid_t, generation expectedGeneration: UInt64) {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(
+            deadline: .now() + Self.sigkillGraceInterval
+        ) { [weak self] in
+            guard let self else { return }
+            let stillActive: Bool = self.lock.withLock {
+                self.generation == expectedGeneration && self.processGroupID == pgid
+            }
+            guard stillActive,
+                  Self.isSafeForeignProcessGroup(pgid),
+                  Self.isProcessGroupAlive(pgid) else {
+                return
+            }
+            _ = killpg(pgid, SIGKILL)
+        }
+    }
+
+    private static func resolveProcessGroupID(for pid: pid_t) -> pid_t? {
+        guard pid > 0 else { return nil }
+        let rawPGID = getpgid(pid)
+        if rawPGID > 0 {
+            return isSafeForeignProcessGroup(rawPGID) ? rawPGID : nil
+        }
+        // 极端竞态：CLI 在 process.run() 与 getpgid(pid) 之间已自行退出，
+        // 但 Foundation Process 默认令其自成进程组（pgid == pid），残留后代仍在 pid 组中
+        if isSafeForeignProcessGroup(pid), isProcessGroupAlive(pid) {
+            return pid
+        }
+        return nil
+    }
+
+    private static func isSafeForeignProcessGroup(_ pgid: pid_t) -> Bool {
+        pgid > 0 && pgid != getpgrp()
+    }
+
+    private static func isProcessGroupAlive(_ pgid: pid_t) -> Bool {
+        guard pgid > 0 else { return false }
+        if killpg(pgid, 0) == 0 {
+            return true
+        }
+        return errno == EPERM
     }
 }
 
@@ -194,6 +318,14 @@ public struct AgentSessionRunner: Sendable {
                 process.standardError = stderrPipe
 
                 cancellationToken.bind(process)
+                defer {
+                    cancellationToken.unbind(process)
+                }
+
+                if cancellationToken.isCancelled {
+                    continuation.resume(throwing: AgentRunnerError.cancelled)
+                    return
+                }
 
                 do {
                     try process.run()
@@ -201,6 +333,8 @@ public struct AgentSessionRunner: Sendable {
                     continuation.resume(throwing: error)
                     return
                 }
+
+                cancellationToken.recordStartedProcess(process)
 
                 final class Accumulator: @unchecked Sendable {
                     let lock = NSLock()

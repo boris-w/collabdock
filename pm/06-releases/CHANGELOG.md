@@ -18,6 +18,9 @@
   - `AppCoordinator` 在停止、停止并换个设置重来、通知「停止」、标为完成、删除、状态同步归档（合并 / 关闭 / Approve，含 `prStateUpdates` 路径）以及本人回应落库时撤掉 👀（「已评论」「要求修改」仍留在收件箱）；每轮状态同步先重试已归档卡片上残留的记录（无其他查询目标时也执行），关闭 👀 开关后仍按规则清理已有记录。
 
 ### Fixed
+- **修复停止审查时 CLI 遗留子进程未被终止的问题** (`PR #34`)：
+  - `ProcessCancellationToken` 在 `process.run()` 成功后记录子进程所属进程组 ID（`getpgid(pid)`，严格校验 `pgid > 0 && pgid != getpgrp()` 防止误发给宿主进程组），取消时直接 `killpg(pgid, SIGTERM)` 终止整个进程组（移除先前先单独 `kill(pid, SIGTERM)` 且依赖 `process.isRunning` 的实现），并在 1.5 秒宽限后若该进程组仍存活且未解绑时补发 `killpg(pgid, SIGKILL)`。
+  - `AgentSessionRunner.executeStreaming` 在 `process.run()` 前检查取消状态、`run()` 后通过 `recordStartedProcess(_:)` 处理 `bind` 与 `run()` 之间的取消竞态，并在返回前 `defer` 调用 `unbind(_:)` 解绑及递增 `generation`，确保运行结束后再取消或延时升级绝不向可能被复用的 pgid 发信号。
 - **修复点击通知没有弹出菜单栏面板的问题** (`PR #32`)：
   - `SystemIntegrating` 新增 `showMenuBarPanel()`，`AppCoordinator` 在 `onNotificationSelectedItem` 中点击通知正文时主动弹出菜单栏面板并路由到对应卡片（收件箱活跃卡片切至收件箱并打开详情、「我的 PR」切至「我的 PR」并打开详情、已删除/已归档卡片仅弹出面板且不留悬空详情请求）；通知动作按钮（打开 Lody / 停止 / 在 GitHub 打开）照旧直接执行，不弹面板。
   - `SystemIntegrationService.showMenuBarPanel()` 先激活应用（处理 `LSUIElement` 后台异步激活及隐藏态），通过窗口追踪与 `MenuBarExtra` 窗口检测判断面板是否已可见——已可见时直接置前不误关，未可见时优先在当前屏幕的 `NSStatusBarWindow` 中触发 `NSStatusBarButton.performClick(nil)`。
