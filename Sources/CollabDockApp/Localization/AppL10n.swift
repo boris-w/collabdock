@@ -28,81 +28,67 @@ public enum AppL10n {
         return Bundle.main
     }()
 
-    private static let cacheLock = NSLock()
-    private nonisolated(unsafe) static var lprojBundles: [ResolvedLanguage: Bundle] = [:]
-    private nonisolated(unsafe) static var catalogByLanguage: [String: [String: String]]? = nil
-    private nonisolated(unsafe) static var didLoadCatalog = false
-
-    private static func lprojBundle(for language: ResolvedLanguage) -> Bundle? {
-        cacheLock.lock()
-        if let cached = lprojBundles[language] {
-            cacheLock.unlock()
-            return cached
+    private static let resolvedLprojBundles: [ResolvedLanguage: Bundle] = {
+        var result: [ResolvedLanguage: Bundle] = [:]
+        for language in [ResolvedLanguage.zhHans, .en] {
+            let foundPath = resourceBundle.path(forResource: language.lprojCode, ofType: "lproj")
+                ?? resourceBundle.path(forResource: language.lprojCode.lowercased(), ofType: "lproj")
+            if let path = foundPath, let bundle = Bundle(path: path) {
+                result[language] = bundle
+            }
         }
-        cacheLock.unlock()
+        return result
+    }()
 
-        let foundPath = resourceBundle.path(forResource: language.lprojCode, ofType: "lproj")
-            ?? resourceBundle.path(forResource: language.lprojCode.lowercased(), ofType: "lproj")
-        guard let path = foundPath, let bundle = Bundle(path: path) else {
-            return nil
+    private static let catalogByLanguage: [ResolvedLanguage: [String: String]] = {
+        var rawParsed: [String: [String: String]] = [:]
+        if let url = resourceBundle.url(forResource: "Localizable", withExtension: "loctable"),
+           let data = try? Data(contentsOf: url),
+           let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            for (lang, rawMap) in plist {
+                if let map = rawMap as? [String: String] {
+                    rawParsed[lang] = map
+                }
+            }
         }
-
-        cacheLock.lock()
-        lprojBundles[language] = bundle
-        cacheLock.unlock()
-        return bundle
-    }
-
-    private static func catalogValue(forKey key: String, language: ResolvedLanguage) -> String? {
-        cacheLock.lock()
-        if !didLoadCatalog {
-            didLoadCatalog = true
-            var parsed: [String: [String: String]] = [:]
-            if let url = resourceBundle.url(forResource: "Localizable", withExtension: "loctable"),
-               let data = try? Data(contentsOf: url),
-               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
-                for (lang, rawMap) in plist {
-                    if let map = rawMap as? [String: String] {
-                        parsed[lang] = map
+        if rawParsed.isEmpty,
+           let url = resourceBundle.url(forResource: "Localizable", withExtension: "xcstrings"),
+           let data = try? Data(contentsOf: url),
+           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let strings = root["strings"] as? [String: Any] {
+            for (entryKey, rawBody) in strings {
+                guard let body = rawBody as? [String: Any],
+                      let localizations = body["localizations"] as? [String: Any] else {
+                    continue
+                }
+                for (lang, rawLoc) in localizations {
+                    if let loc = rawLoc as? [String: Any],
+                       let unit = loc["stringUnit"] as? [String: Any],
+                       let value = unit["value"] as? String,
+                       !value.isEmpty {
+                        rawParsed[lang, default: [:]][entryKey] = value
                     }
                 }
             }
-            if parsed.isEmpty,
-               let url = resourceBundle.url(forResource: "Localizable", withExtension: "xcstrings"),
-               let data = try? Data(contentsOf: url),
-               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let strings = root["strings"] as? [String: Any] {
-                for (entryKey, rawBody) in strings {
-                    guard let body = rawBody as? [String: Any],
-                          let localizations = body["localizations"] as? [String: Any] else {
-                        continue
-                    }
-                    for (lang, rawLoc) in localizations {
-                        if let loc = rawLoc as? [String: Any],
-                           let unit = loc["stringUnit"] as? [String: Any],
-                           let value = unit["value"] as? String,
-                           !value.isEmpty {
-                            parsed[lang, default: [:]][entryKey] = value
-                        }
-                    }
-                }
-            }
-            catalogByLanguage = parsed
         }
-        let map = catalogByLanguage?[language.lprojCode] ?? catalogByLanguage?[language.lprojCode.lowercased()]
-        cacheLock.unlock()
-        return map?[key]
-    }
+        var byLanguage: [ResolvedLanguage: [String: String]] = [:]
+        for language in [ResolvedLanguage.zhHans, .en] {
+            if let map = rawParsed[language.lprojCode] ?? rawParsed[language.lprojCode.lowercased()] {
+                byLanguage[language] = map
+            }
+        }
+        return byLanguage
+    }()
 
     public static func string(_ key: String, language: ResolvedLanguage? = nil) -> String {
         let lang = language ?? CoreL10n.currentLanguage
-        if let bundle = lprojBundle(for: lang) {
+        if let bundle = resolvedLprojBundles[lang] {
             let value = bundle.localizedString(forKey: key, value: "\u{0000}", table: "Localizable")
             if value != "\u{0000}" {
                 return value
             }
         }
-        if let value = catalogValue(forKey: key, language: lang) {
+        if let value = catalogByLanguage[lang]?[key] {
             return value
         }
         return resourceBundle.localizedString(forKey: key, value: key, table: "Localizable")
@@ -112,7 +98,7 @@ public enum AppL10n {
         let lang = language ?? CoreL10n.currentLanguage
         let template = string(key, language: lang)
         guard !args.isEmpty else { return template }
-        return String(format: template, locale: Locale(identifier: lang.lprojCode), arguments: args)
+        return String(format: template, locale: lang.locale, arguments: args)
     }
 }
 
@@ -124,5 +110,5 @@ func L(_ key: String, _ args: CVarArg...) -> String {
     let lang = CoreL10n.currentLanguage
     let template = AppL10n.string(key, language: lang)
     guard !args.isEmpty else { return template }
-    return String(format: template, locale: Locale(identifier: lang.lprojCode), arguments: args)
+    return String(format: template, locale: lang.locale, arguments: args)
 }

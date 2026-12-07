@@ -133,22 +133,23 @@ struct CDInsetCard<Content: View>: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CDTheme.cardCornerRadius, style: .continuous)
         content()
             .padding(padding)
-            .background(
-                CDTheme.cardBackground(for: scheme),
-                in: RoundedRectangle(cornerRadius: CDTheme.cardCornerRadius, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: CDTheme.cardCornerRadius, style: .continuous)
+            .background {
+                if scheme == .dark {
+                    shape.fill(CDTheme.cardBackground(for: scheme))
+                } else {
+                    shape.fill(
+                        CDTheme.cardBackground(for: scheme)
+                            .shadow(.drop(color: Color.black.opacity(0.035), radius: 4, x: 0, y: 1))
+                    )
+                }
+            }
+            .overlay {
+                shape
                     .strokeBorder(CDTheme.hairlineBorder(for: scheme), lineWidth: 0.5)
-            )
-            .shadow(
-                color: scheme == .dark ? .clear : Color.black.opacity(0.035),
-                radius: 4,
-                x: 0,
-                y: 1
-            )
+            }
     }
 }
 
