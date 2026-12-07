@@ -63,8 +63,8 @@ public enum GitHubConnectorError: Error, LocalizedError, Equatable {
     }
 }
 
-/// GitHub 协作连接器：支持 Notifications 304 零配额快速通道 + updated_at 指纹跳过 + 限流退避 + 开始审查 👀 表情（关联 REQ-001, REQ-002, ADR-002, ADR-005, ADR-009）
-public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
+/// GitHub 协作连接器：支持 Notifications 304 零配额快速通道 + updated_at 指纹跳过 + 限流退避 + 开始审查 👀 表情 + 「我的 PR」只读感知（关联 REQ-001, REQ-002, ADR-002, ADR-005, ADR-009, PR #31）
+public struct GitHubConnector: CodeReviewConnector, PullRequestReacting, AuthoredPullRequestFetching {
     public let platform: PlatformKind = .github
     public let capabilities: ConnectorCapabilities = ConnectorCatalog.capabilities(for: .github)
 
@@ -1074,6 +1074,393 @@ public struct GitHubConnector: CodeReviewConnector, PullRequestReacting {
             return PRSyncEvaluation(completionReason: nil, latestViewerVerdict: "CHANGES_REQUESTED")
         }
         return PRSyncEvaluation(completionReason: nil, latestViewerVerdict: nil)
+    }
+
+    // MARK: - 「我的 PR」只读搜索 + 批量 GraphQL 详情拉取（关联 PR #31）
+
+    /// 搜索当前用户发起且仍开启的 PR（包含 Draft）
+    public static let authoredOpenPRsSearchQuery = "is:pr is:open author:@me"
+
+    private static let validRepoSegmentChars = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+    )
+
+    private static func isValidRepoSegment(_ segment: String) -> Bool {
+        guard !segment.isEmpty, segment != ".", segment != ".." else { return false }
+        return segment.unicodeScalars.allSatisfy { validRepoSegmentChars.contains($0) }
+    }
+
+    private static func validatedOwnerAndName(fromRepositoryURL urlString: String) -> (owner: String, name: String)? {
+        guard let url = URL(string: urlString) else { return nil }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard parts.count == 3, parts[0] == "repos" else { return nil }
+        let owner = parts[1]
+        let name = parts[2]
+        guard isValidRepoSegment(owner), isValidRepoSegment(name) else { return nil }
+        return (owner, name)
+    }
+
+    private static func validatedTarget(fromAuthoredID id: String) -> (owner: String, name: String, number: Int, repository: String)? {
+        let hashParts = id.split(separator: "#", omittingEmptySubsequences: false)
+        guard hashParts.count == 2,
+              let number = Int(hashParts[1]),
+              number > 0 else {
+            return nil
+        }
+        let repoParts = hashParts[0].split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard repoParts.count == 2,
+              isValidRepoSegment(repoParts[0]),
+              isValidRepoSegment(repoParts[1]) else {
+            return nil
+        }
+        return (repoParts[0], repoParts[1], number, "\(repoParts[0])/\(repoParts[1])")
+    }
+
+    /// 只读拉取当前用户发起的 PR：先 `GET /search/issues`，跳过 `updated_at` 未变的 PR，再以每批最多 25 条调用 `POST /graphql`
+    public func fetchAuthoredPullRequests(
+        _ request: AuthoredPRFetchRequest
+    ) async throws -> AuthoredPRFetchResult {
+        guard let token = await tokenProvider.fetchToken(), !token.isEmpty else {
+            throw GitHubConnectorError.missingToken
+        }
+
+        var comps = URLComponents(url: baseURL.appendingPathComponent("search/issues"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [
+            URLQueryItem(name: "q", value: Self.authoredOpenPRsSearchQuery),
+            URLQueryItem(name: "sort", value: "updated"),
+            URLQueryItem(name: "order", value: "desc"),
+            URLQueryItem(name: "per_page", value: "50")
+        ]
+        guard let searchURL = comps?.url else {
+            throw GitHubConnectorError.invalidResponse
+        }
+
+        let searchReq = makeRequest(url: searchURL, token: token)
+        let (searchData, searchResp) = try await transport.data(for: searchReq)
+        let searchRL = Self.parseRateLimit(from: searchResp)
+        if let retryAfter = Self.detectRateLimitBackoff(response: searchResp, rateLimit: searchRL) {
+            throw GitHubConnectorError.rateLimited(retryAfterSeconds: retryAfter)
+        }
+        if searchResp.statusCode == 401 {
+            throw GitHubConnectorError.unauthorized
+        }
+        guard (200...299).contains(searchResp.statusCode) else {
+            throw GitHubConnectorError.httpError(
+                statusCode: searchResp.statusCode,
+                message: String(data: searchData, encoding: .utf8) ?? ""
+            )
+        }
+        guard let searchDecoded = try? JSONDecoder().decode(GHSearchResponse.self, from: searchData) else {
+            throw GitHubConnectorError.invalidResponse
+        }
+
+        struct GraphQLTarget {
+            let key: String
+            let owner: String
+            let name: String
+            let number: Int
+            let repository: String
+        }
+
+        var seenInSearch: Set<String> = []
+        var searchFingerprints: [String: String] = [:]
+        var unchangedOpenIDs: [String] = []
+        var graphQLTargets: [GraphQLTarget] = []
+        var queuedTargetKeys: Set<String> = []
+
+        for issue in searchDecoded.items {
+            guard issue.number > 0,
+                  let (owner, name) = Self.validatedOwnerAndName(fromRepositoryURL: issue.repositoryURL) else {
+                continue
+            }
+            let repo = "\(owner)/\(name)"
+            let id = AuthoredPullRequest.makeID(repository: repo, number: issue.number)
+            seenInSearch.insert(id)
+            if let updatedAt = issue.updatedAt, !updatedAt.isEmpty {
+                searchFingerprints[id] = updatedAt
+                if request.knownFingerprints[id] == updatedAt {
+                    unchangedOpenIDs.append(id)
+                    continue
+                }
+            }
+            if queuedTargetKeys.insert(id).inserted {
+                graphQLTargets.append(GraphQLTarget(key: id, owner: owner, name: name, number: issue.number, repository: repo))
+            }
+        }
+
+        for trackedID in request.trackedOpenIDs where !seenInSearch.contains(trackedID) {
+            guard let parsed = Self.validatedTarget(fromAuthoredID: trackedID) else { continue }
+            let id = AuthoredPullRequest.makeID(repository: parsed.repository, number: parsed.number)
+            if queuedTargetKeys.insert(id).inserted {
+                graphQLTargets.append(GraphQLTarget(
+                    key: id,
+                    owner: parsed.owner,
+                    name: parsed.name,
+                    number: parsed.number,
+                    repository: parsed.repository
+                ))
+            }
+        }
+
+        guard !graphQLTargets.isEmpty else {
+            return AuthoredPRFetchResult(
+                viewerLogin: nil,
+                refreshed: [],
+                unchangedOpenIDs: unchangedOpenIDs,
+                finalStates: [:]
+            )
+        }
+
+        let graphqlURL = baseURL.appendingPathComponent("graphql")
+        let batchSize = 25
+        var viewerLogin: String?
+        var refreshed: [AuthoredPullRequest] = []
+        var finalStates: [String: AuthoredPRState] = [:]
+
+        for start in stride(from: 0, to: graphQLTargets.count, by: batchSize) {
+            let end = min(start + batchSize, graphQLTargets.count)
+            let chunk = Array(graphQLTargets[start..<end])
+
+            var queryFields: [String] = ["viewer { login }"]
+            for (idx, target) in chunk.enumerated() {
+                queryFields.append("""
+                pr\(idx): repository(owner: "\(target.owner)", name: "\(target.name)") {
+                  pullRequest(number: \(target.number)) {
+                    title
+                    url
+                    state
+                    isDraft
+                    updatedAt
+                    reviewDecision
+                    reviews(last: 50) {
+                      nodes {
+                        state
+                        submittedAt
+                        body
+                        author {
+                          __typename
+                          login
+                        }
+                      }
+                    }
+                    reviewRequests(first: 20) {
+                      nodes {
+                        requestedReviewer {
+                          __typename
+                          ... on User { login }
+                          ... on Team { name }
+                        }
+                      }
+                    }
+                    comments {
+                      totalCount
+                    }
+                    reviewThreads(first: 100) {
+                      totalCount
+                      nodes {
+                        isResolved
+                      }
+                    }
+                  }
+                }
+                """)
+            }
+
+            let query = "query {\n" + queryFields.joined(separator: "\n") + "\n}"
+            var req = makeRequest(url: graphqlURL, token: token)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: ["query": query])
+
+            let (data, resp) = try await transport.data(for: req)
+            let rl = Self.parseRateLimit(from: resp)
+            if let retryAfter = Self.detectRateLimitBackoff(response: resp, rateLimit: rl) {
+                throw GitHubConnectorError.rateLimited(retryAfterSeconds: retryAfter)
+            }
+            if resp.statusCode == 401 {
+                throw GitHubConnectorError.unauthorized
+            }
+            guard (200...299).contains(resp.statusCode) else {
+                throw GitHubConnectorError.httpError(
+                    statusCode: resp.statusCode,
+                    message: String(data: data, encoding: .utf8) ?? ""
+                )
+            }
+            guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  root["data"] is [String: Any] else {
+                throw GitHubConnectorError.invalidResponse
+            }
+
+            let targetTuples = chunk.map { (key: $0.key, repository: $0.repository, number: $0.number) }
+            let parsed = Self.parseAuthoredPRDetails(
+                data: data,
+                targets: targetTuples,
+                fingerprints: searchFingerprints
+            )
+            if viewerLogin == nil {
+                viewerLogin = parsed.viewerLogin
+            }
+            for target in chunk {
+                guard let pr = parsed.pullRequests[target.key] else { continue }
+                if pr.state == .open {
+                    refreshed.append(pr)
+                } else {
+                    finalStates[pr.id] = pr.state
+                }
+            }
+        }
+
+        return AuthoredPRFetchResult(
+            viewerLogin: viewerLogin,
+            refreshed: refreshed,
+            unchangedOpenIDs: unchangedOpenIDs,
+            finalStates: finalStates
+        )
+    }
+
+    /// 解析批量 GraphQL 返回的「我的 PR」详情：保留最近全部有效 review（由旧到新，排除本人与 PENDING），标记机器人、待审人与讨论计数
+    public static func parseAuthoredPRDetails(
+        data: Data,
+        targets: [(key: String, repository: String, number: Int)],
+        fingerprints: [String: String] = [:]
+    ) -> (viewerLogin: String?, pullRequests: [String: AuthoredPullRequest]) {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let dataObj = root["data"] as? [String: Any] else {
+            return (nil, [:])
+        }
+        let viewerLogin = (dataObj["viewer"] as? [String: Any])?["login"] as? String
+        let viewerLower = viewerLogin?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        var pullRequests: [String: AuthoredPullRequest] = [:]
+
+        for (idx, target) in targets.enumerated() {
+            guard let repoObj = dataObj["pr\(idx)"] as? [String: Any],
+                  let prObj = repoObj["pullRequest"] as? [String: Any] else {
+                continue
+            }
+
+            let title = (prObj["title"] as? String) ?? ""
+            let fallbackURL = URL(string: "https://github.com/\(target.repository)/pull/\(target.number)")!
+            let url = (prObj["url"] as? String).flatMap(URL.init(string:)) ?? fallbackURL
+
+            let rawState = ((prObj["state"] as? String) ?? "OPEN").uppercased()
+            let state: AuthoredPRState = switch rawState {
+            case "MERGED": .merged
+            case "CLOSED": .closed
+            default: .open
+            }
+
+            let isDraft = (prObj["isDraft"] as? Bool) ?? false
+            let reviewDecision: String? = {
+                guard let raw = prObj["reviewDecision"] as? String else { return nil }
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }()
+
+            let updatedAt: String = {
+                if let fp = fingerprints[target.key], !fp.isEmpty {
+                    return fp
+                }
+                return (prObj["updatedAt"] as? String) ?? ""
+            }()
+
+            let reviewNodes = ((prObj["reviews"] as? [String: Any])?["nodes"] as? [[String: Any]]) ?? []
+            var reviews: [AuthoredReview] = []
+            for node in reviewNodes {
+                guard let stateStr = (node["state"] as? String)?.uppercased(),
+                      stateStr != "PENDING" else {
+                    continue
+                }
+                let reviewState: AuthoredReviewState
+                switch stateStr {
+                case "APPROVED": reviewState = .approved
+                case "CHANGES_REQUESTED": reviewState = .changesRequested
+                case "COMMENTED": reviewState = .commented
+                case "DISMISSED": reviewState = .dismissed
+                default: continue
+                }
+
+                guard let author = node["author"] as? [String: Any],
+                      let login = author["login"] as? String,
+                      !login.isEmpty else {
+                    continue
+                }
+                if let viewerLower, !viewerLower.isEmpty, login.lowercased() == viewerLower {
+                    continue
+                }
+                guard let submittedAt = parseISO8601(node["submittedAt"] as? String) else {
+                    continue
+                }
+                let typeName = (author["__typename"] as? String) ?? ""
+                let isBot = (typeName == "Bot") || login.lowercased().hasSuffix("[bot]")
+                let excerpt = extractReviewExcerpt(from: node["body"] as? String)
+
+                reviews.append(AuthoredReview(
+                    login: login,
+                    isBot: isBot,
+                    state: reviewState,
+                    submittedAt: submittedAt,
+                    bodyExcerpt: excerpt
+                ))
+            }
+
+            let reqNodes = ((prObj["reviewRequests"] as? [String: Any])?["nodes"] as? [[String: Any]]) ?? []
+            var pendingReviewers: [String] = []
+            var seenPending: Set<String> = []
+            for node in reqNodes {
+                guard let requested = node["requestedReviewer"] as? [String: Any] else { continue }
+                let displayName = (requested["login"] as? String) ?? (requested["name"] as? String)
+                guard let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !name.isEmpty else {
+                    continue
+                }
+                if seenPending.insert(name.lowercased()).inserted {
+                    pendingReviewers.append(name)
+                }
+            }
+
+            let issueComments = ((prObj["comments"] as? [String: Any])?["totalCount"] as? NSNumber)?.intValue ?? 0
+            let reviewThreadsObj = prObj["reviewThreads"] as? [String: Any]
+            let reviewThreadTotal = (reviewThreadsObj?["totalCount"] as? NSNumber)?.intValue ?? 0
+            let commentCount = issueComments + reviewThreadTotal
+
+            let threadNodes = (reviewThreadsObj?["nodes"] as? [[String: Any]]) ?? []
+            let unresolvedThreadCount = threadNodes.reduce(into: 0) { count, node in
+                if (node["isResolved"] as? Bool) == false {
+                    count += 1
+                }
+            }
+
+            pullRequests[target.key] = AuthoredPullRequest(
+                repository: target.repository,
+                number: target.number,
+                title: title,
+                url: url,
+                isDraft: isDraft,
+                state: state,
+                reviewDecision: reviewDecision,
+                reviews: reviews,
+                pendingReviewers: pendingReviewers,
+                commentCount: commentCount,
+                unresolvedThreadCount: unresolvedThreadCount,
+                updatedAt: updatedAt
+            )
+        }
+
+        return (viewerLogin, pullRequests)
+    }
+
+    private static func extractReviewExcerpt(from rawBody: String?) -> String? {
+        guard let rawBody else { return nil }
+        for rawLine in rawBody.components(separatedBy: .newlines) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if trimmed.count > 120 {
+                return String(trimmed.prefix(120)) + "…"
+            }
+            return trimmed
+        }
+        return nil
     }
 }
 

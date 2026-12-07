@@ -22,7 +22,8 @@ struct CollabDockMainApp: App {
                 pendingCount: coordinator.pendingConfirmationCount,
                 draftReadyCount: coordinator.draftReadyCount,
                 hasSyncError: coordinator.lastSyncError != nil,
-                isBlinking: coordinator.isMenuBarBlinking
+                isBlinking: coordinator.isMenuBarBlinking,
+                myPRUnreadCount: coordinator.myPRUnreadCount
             )
         }
         .menuBarExtraStyle(.window)

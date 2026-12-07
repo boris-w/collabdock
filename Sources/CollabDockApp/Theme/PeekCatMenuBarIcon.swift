@@ -16,21 +16,35 @@ enum PeekCatMenuBarState: Hashable {
 
 @MainActor
 enum PeekCatMenuBarRenderer {
-    private static var cache: [PeekCatMenuBarState: NSImage] = [:]
+    private struct CacheKey: Hashable {
+        let state: PeekCatMenuBarState
+        let hasUnreadDot: Bool
+    }
+
+    private static var cache: [CacheKey: NSImage] = [:]
 
     /// 返回可直接用于 `Image(nsImage:)` 的 18×18pt macOS Template 图标
-    static func templateImage(for state: PeekCatMenuBarState) -> NSImage {
-        if let cached = cache[state] {
+    static func templateImage(for state: PeekCatMenuBarState, hasUnreadDot: Bool = false) -> NSImage {
+        let key = CacheKey(state: state, hasUnreadDot: hasUnreadDot)
+        if let cached = cache[key] {
             return cached
         }
-        let img = renderImage(state: state, pointSize: 18, pixelScale: 2, asTemplate: true, tintColor: .black)
-        cache[state] = img
+        let img = renderImage(
+            state: state,
+            hasUnreadDot: hasUnreadDot,
+            pointSize: 18,
+            pixelScale: 2,
+            asTemplate: true,
+            tintColor: .black
+        )
+        cache[key] = img
         return img
     }
 
     /// 供视觉回归/快照验证导出非 Template 实体着色图
     static func renderImage(
         state: PeekCatMenuBarState,
+        hasUnreadDot: Bool = false,
         pointSize: CGFloat,
         pixelScale: CGFloat = 2,
         asTemplate: Bool = true,
@@ -63,7 +77,7 @@ enum PeekCatMenuBarRenderer {
             ctx.translateBy(x: 0, y: CGFloat(px))
             ctx.scaleBy(x: unit, y: -unit)
 
-            drawPeekCat(in: ctx, state: state, tintColor: tintColor)
+            drawPeekCat(in: ctx, state: state, hasUnreadDot: hasUnreadDot, tintColor: tintColor)
         }
         NSGraphicsContext.restoreGraphicsState()
 
@@ -74,7 +88,7 @@ enum PeekCatMenuBarRenderer {
         return image
     }
 
-    private static func drawPeekCat(in ctx: CGContext, state: PeekCatMenuBarState, tintColor: NSColor) {
+    private static func drawPeekCat(in ctx: CGContext, state: PeekCatMenuBarState, hasUnreadDot: Bool, tintColor: NSColor) {
         let isPaused = (state == .paused)
         let isPending = (state == .pending)
         let isDraft = (state == .draftReady)
@@ -248,8 +262,8 @@ enum PeekCatMenuBarRenderer {
         }
         ctx.restoreGState()
 
-        // 5. 状态微角标（草稿就绪：右上角实心点；异常：右下角清晰感叹号徽章）
-        if isDraft {
+        // 5. 状态微角标（草稿就绪或「我的 PR」有未读：右上角实心点；异常：右下角清晰感叹号徽章）
+        if isDraft || (hasUnreadDot && !isError) {
             ctx.setFillColor(solidColor)
             ctx.fillEllipse(in: CGRect(x: 17.3, y: 1.2, width: 3.9, height: 3.9))
         } else if isError {

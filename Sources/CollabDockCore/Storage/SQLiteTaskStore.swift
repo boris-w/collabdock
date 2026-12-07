@@ -81,6 +81,12 @@ public actor SQLiteTaskStore {
             created_at REAL NOT NULL,
             payload_json TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS authored_pull_requests (
+            id TEXT PRIMARY KEY,
+            state TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            payload_json TEXT NOT NULL
+        );
         """
         var errMsg: UnsafeMutablePointer<CChar>?
         if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
@@ -263,6 +269,69 @@ public actor SQLiteTaskStore {
         sqlite3_bind_double(stmt, 2, run.createdAt.timeIntervalSince1970)
         bindText(stmt, index: 3, value: json)
 
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw SQLiteStoreError.stepFailed(lastErrorMessage())
+        }
+    }
+
+    // MARK: - 「我的 PR」持久化存储（authored_pull_requests，关联 PR #31）
+
+    public func loadAllAuthoredPullRequests() throws -> [AuthoredPullRequest] {
+        let sql = "SELECT payload_json FROM authored_pull_requests ORDER BY updated_at DESC;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw SQLiteStoreError.prepareFailed(lastErrorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        var result: [AuthoredPullRequest] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if let cStr = sqlite3_column_text(stmt, 0) {
+                let json = String(cString: cStr)
+                if let data = json.data(using: .utf8),
+                   let pr = try? decoder.decode(AuthoredPullRequest.self, from: data) {
+                    result.append(pr)
+                }
+            }
+        }
+        return result
+    }
+
+    public func upsertAuthoredPullRequest(_ pullRequest: AuthoredPullRequest) throws {
+        let data = try encoder.encode(pullRequest)
+        let json = String(data: data, encoding: .utf8) ?? "{}"
+        let sql = """
+        INSERT INTO authored_pull_requests (id, state, updated_at, payload_json)
+        VALUES (?1, ?2, ?3, ?4)
+        ON CONFLICT(id) DO UPDATE SET
+            state = excluded.state,
+            updated_at = excluded.updated_at,
+            payload_json = excluded.payload_json;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw SQLiteStoreError.prepareFailed(lastErrorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        bindText(stmt, index: 1, value: pullRequest.id)
+        bindText(stmt, index: 2, value: pullRequest.state.rawValue)
+        bindText(stmt, index: 3, value: pullRequest.updatedAt)
+        bindText(stmt, index: 4, value: json)
+
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw SQLiteStoreError.stepFailed(lastErrorMessage())
+        }
+    }
+
+    public func deleteAuthoredPullRequest(id: String) throws {
+        let sql = "DELETE FROM authored_pull_requests WHERE id = ?1;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw SQLiteStoreError.prepareFailed(lastErrorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, index: 1, value: id)
         guard sqlite3_step(stmt) == SQLITE_DONE else {
             throw SQLiteStoreError.stepFailed(lastErrorMessage())
         }

@@ -11,6 +11,9 @@ public enum PersistenceOperation: String, Codable, Equatable, Hashable, Sendable
     case saveCursor
     case loadAllUsageRuns
     case upsertUsageRun
+    case loadAllAuthoredPullRequests
+    case upsertAuthoredPullRequest
+    case deleteAuthoredPullRequest
 }
 
 /// 持久化失败结构化错误（由 Core 服务向上抛出，确保调用方与 UI 感知并展示，而不是被 `try?` 吞掉）
@@ -44,6 +47,9 @@ public protocol TaskStore: Sendable {
     func saveCursor(_ cursor: SyncCursor, for platform: PlatformKind) async throws
     func loadAllUsageRuns() async throws -> [ReviewUsageRun]
     func upsertUsageRun(_ run: ReviewUsageRun) async throws
+    func loadAllAuthoredPullRequests() async throws -> [AuthoredPullRequest]
+    func upsertAuthoredPullRequest(_ pullRequest: AuthoredPullRequest) async throws
+    func deleteAuthoredPullRequest(id: String) async throws
 }
 
 extension SQLiteTaskStore: TaskStore {}

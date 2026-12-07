@@ -73,7 +73,9 @@ public final class AppCoordinator {
     public var selectedTab: PopoverTab = .inbox
     public var selectedPlatformFilter: PlatformKind? = nil
     public var requestedDetailItemID: String? = nil
+    public var requestedMyPRDetailID: String? = nil
     public var requestedSettingsTab: SettingsView.SettingsTab? = nil
+    public var authoredPullRequests: [AuthoredPullRequest] = []
     public var availableModelsByEngine: [AgentEngine: [ModelOption]]
     public var lodyCatalog: LodyCatalogSnapshot?
     public var isRefreshingLodyCatalog: Bool = false
@@ -101,6 +103,8 @@ public final class AppCoordinator {
     private var runRegistry = ExecutionRunRegistry()
     private var syncState = InboxSyncState()
     private var isReconcilingPRStates: Bool = false
+    private var lastMyPRSyncAt: Date? = nil
+    private var isSyncingMyPRs: Bool = false
     /// 正在发 DELETE 撤销中的 👀 键（`itemID|reactionID`），防止并发状态对齐重复发起删除
     private var inFlightReactionRemovalKeys: Set<String> = []
     /// 连续自动开始失败时的最近一次错误文案（相同错误连续出现只通知一次，中间成功过则重置）
@@ -108,6 +112,7 @@ public final class AppCoordinator {
 
     public enum PopoverTab: String, CaseIterable, Identifiable {
         case inbox = "inbox"
+        case myPRs = "myPRs"
         case completed = "completed"
 
         public var id: String { rawValue }
@@ -115,6 +120,7 @@ public final class AppCoordinator {
         public var displayName: String {
             switch self {
             case .inbox: return L("Inbox")
+            case .myPRs: return L("My PRs")
             case .completed: return L("Done")
             }
         }
@@ -152,6 +158,7 @@ public final class AppCoordinator {
             self.settings = AppSettings()
             self.lodyCatalog = Self.makePreviewLodyCatalog()
             self.items = Self.makePreviewItems()
+            self.authoredPullRequests = Self.makePreviewAuthoredPullRequests()
             self.usageRuns = Self.makePreviewUsageRuns()
             self.lastSyncAt = clock.now
             refreshDiscoveredLocalRepos()
@@ -178,8 +185,13 @@ public final class AppCoordinator {
             }
             self.systemIntegration.configureNotificationsIfAvailable()
             self.systemIntegration.onNotificationSelectedItem = { [weak self] itemID in
-                self?.selectedTab = .inbox
-                self?.requestedDetailItemID = itemID
+                guard let self else { return }
+                if self.authoredPullRequests.contains(where: { $0.id == itemID }) {
+                    self.openMyPRDetail(id: itemID)
+                } else {
+                    self.selectedTab = .inbox
+                    self.requestedDetailItemID = itemID
+                }
             }
             self.systemIntegration.onNotificationAction = { [weak self] itemID, action in
                 guard let self else { return }
@@ -244,6 +256,11 @@ public final class AppCoordinator {
         } catch {
             reportPersistenceFailure(error, operation: .loadAllUsageRuns)
         }
+        do {
+            self.authoredPullRequests = try await store.loadAllAuthoredPullRequests()
+        } catch {
+            reportPersistenceFailure(error, operation: .loadAllAuthoredPullRequests)
+        }
     }
 
     private func reportPersistenceFailure(_ error: any Error, operation: PersistenceOperation) {
@@ -278,6 +295,97 @@ public final class AppCoordinator {
             try await store.upsertUsageRun(run)
         } catch {
             reportPersistenceFailure(error, operation: .upsertUsageRun)
+        }
+    }
+
+    private func persistAuthoredPullRequest(_ pullRequest: AuthoredPullRequest) async {
+        guard let store = taskStore else { return }
+        do {
+            try await store.upsertAuthoredPullRequest(pullRequest)
+        } catch {
+            reportPersistenceFailure(error, operation: .upsertAuthoredPullRequest)
+        }
+    }
+
+    private func deletePersistedAuthoredPullRequest(id: String) async {
+        guard let store = taskStore else { return }
+        do {
+            try await store.deleteAuthoredPullRequest(id: id)
+        } catch {
+            reportPersistenceFailure(error, operation: .deleteAuthoredPullRequest)
+        }
+    }
+
+    // MARK: - 「我的 PR」状态与交互（第一期只做感知，关联 PR #31）
+
+    public var myPRSections: [MyPRSection] {
+        MyPRGrouping.sections(authoredPullRequests, settings: settings.myPRs)
+    }
+
+    public var myPRUnreadCount: Int {
+        guard settings.myPRs.isEnabled else { return 0 }
+        return authoredPullRequests.filter { pr in
+            pr.state == .open
+                && pr.archivedAt == nil
+                && settings.myPRs.includes(repository: pr.repository)
+                && pr.isUnread
+        }.count
+    }
+
+    public var completedAuthoredPullRequests: [AuthoredPullRequest] {
+        authoredPullRequests
+            .filter { $0.archivedAt != nil || $0.state != .open }
+            .sorted { lhs, rhs in
+                let d1 = lhs.archivedAt ?? .distantPast
+                let d2 = rhs.archivedAt ?? .distantPast
+                if d1 != d2 { return d1 > d2 }
+                return lhs.updatedAt > rhs.updatedAt
+            }
+    }
+
+    public var myPRRepositoryOptions: [String] {
+        var seen: [String: String] = [:]
+        for repo in authoredPullRequests.map(\.repository) + settings.myPRs.repositories {
+            let trimmed = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = trimmed.lowercased()
+            if seen[key] == nil {
+                seen[key] = trimmed
+            }
+        }
+        return seen.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    public func markMyPRRead(id: String) {
+        guard let idx = authoredPullRequests.firstIndex(where: { $0.id == id }) else { return }
+        guard authoredPullRequests[idx].isUnread else { return }
+        authoredPullRequests[idx].markRead()
+        let updated = authoredPullRequests[idx]
+        if !isPreviewMode {
+            Task {
+                await self.persistAuthoredPullRequest(updated)
+            }
+        }
+    }
+
+    public func openMyPRDetail(id: String) {
+        markMyPRRead(id: id)
+        selectedTab = .myPRs
+        requestedMyPRDetailID = id
+    }
+
+    public func openMyPRInGitHub(id: String) {
+        markMyPRRead(id: id)
+        guard let pr = authoredPullRequests.first(where: { $0.id == id }) else { return }
+        systemIntegration.openExternalURL(pr.url)
+    }
+
+    public func deleteAuthoredPullRequest(id: String) {
+        authoredPullRequests.removeAll { $0.id == id }
+        if !isPreviewMode {
+            Task {
+                await self.deletePersistedAuthoredPullRequest(id: id)
+            }
         }
     }
 
@@ -805,7 +913,7 @@ public final class AppCoordinator {
         return lodyCatalog?.workspaceID ?? ""
     }
 
-    /// 菜单栏弹窗打开时触发：距上次 Search 对齐超过 60 秒则自动执行一次带对齐的同步（仍遵守限流退避），并保留 PR 状态对齐
+    /// 菜单栏弹窗打开时触发：距上次 Search 对齐超过 60 秒则自动执行一次带对齐的同步（仍遵守限流退避），并同步「我的 PR」与 PR 状态对齐
     public func popoverDidOpen() async {
         guard !isPreviewMode else { return }
         let now = clock.now
@@ -815,6 +923,7 @@ public final class AppCoordinator {
             await performSync(manual: false, reconcileIntervalSeconds: 60)
         } else {
             await reconcileInboxGitHubPRStates(force: false)
+            await syncMyPRsIfNeeded(force: false, minIntervalSeconds: 60)
         }
     }
 
@@ -940,11 +1049,65 @@ public final class AppCoordinator {
                 }
             }
             await reconcileInboxGitHubPRStates(force: manual)
+            await syncMyPRsIfNeeded(force: manual, minIntervalSeconds: reconcileIntervalSeconds)
         } catch let persistenceError as PersistenceError {
             reportPersistenceFailure(persistenceError, operation: persistenceError.operation)
             lastSyncError = persistenceError.localizedDescription
         } catch {
             lastSyncError = error.localizedDescription
+        }
+    }
+
+    /// 同步「我的 PR」状态与新 review 感知（手动必查；自动首轮必查、之后至少间隔 180s；弹窗打开超过 60s 查一次）
+    private func syncMyPRsIfNeeded(force: Bool, minIntervalSeconds: TimeInterval) async {
+        guard !isPreviewMode,
+              !isSyncingMyPRs,
+              settings.myPRs.isEnabled,
+              settings.connectors.contains(where: { $0.platform == .github && $0.isEnabled }),
+              let store = taskStore else {
+            return
+        }
+        let now = clock.now
+        if !force, let last = lastMyPRSyncAt, now.timeIntervalSince(last) < minIntervalSeconds {
+            return
+        }
+        let connectorContext = ConnectorBuildContext(
+            platform: .github,
+            rules: settings.effectiveRules(for: .github),
+            environment: environment
+        )
+        guard let fetcher = connectorFactory.makeAuthoredPRFetcher(context: connectorContext) else {
+            return
+        }
+
+        isSyncingMyPRs = true
+        defer {
+            isSyncingMyPRs = false
+            lastMyPRSyncAt = clock.now
+        }
+
+        let service = MyPRSyncService(fetcher: fetcher, store: store, clock: clock)
+        let knownViewer = resolvedGitHubUsername.isEmpty ? nil : resolvedGitHubUsername
+        do {
+            let result = try await service.sync(
+                existing: authoredPullRequests,
+                settings: settings.myPRs,
+                viewerLogin: knownViewer
+            )
+            authoredPullRequests = result.pullRequests
+            for event in result.events {
+                if let pr = authoredPullRequests.first(where: { $0.id == event.pullRequestID }) {
+                    systemIntegration.postMyPRReviewNotification(
+                        for: pr,
+                        event: event,
+                        enabled: settings.notificationsEnabled
+                    )
+                }
+            }
+        } catch let persistenceError as PersistenceError {
+            reportPersistenceFailure(persistenceError, operation: persistenceError.operation)
+        } catch {
+            // 抓取失败保持已有数据不变，不影响收件箱与已展示内容
         }
     }
 
@@ -1248,17 +1411,28 @@ public final class AppCoordinator {
         }
     }
 
-    /// 一键清空「已完成」列表（不删除任何用量统计记录）
+    /// 一键清空「已完成」列表（含已归档的「我的 PR」，不删除任何用量统计记录）
     public func clearCompletedItems() {
         let toDelete = items.filter { !$0.status.isInboxActive }
-        guard !toDelete.isEmpty else { return }
-        items.removeAll { !$0.status.isInboxActive }
+        let archivedAuthored = authoredPullRequests.filter { $0.archivedAt != nil || $0.state != .open }
+        guard !toDelete.isEmpty || !archivedAuthored.isEmpty else { return }
+        if !toDelete.isEmpty {
+            items.removeAll { !$0.status.isInboxActive }
+        }
+        if !archivedAuthored.isEmpty {
+            let archivedIDs = Set(archivedAuthored.map(\.id))
+            authoredPullRequests.removeAll { archivedIDs.contains($0.id) }
+        }
         if !isPreviewMode {
             let persistentItems = toDelete.filter { !$0.id.hasPrefix("demo-") }
+            let persistentAuthored = archivedAuthored.filter { !$0.id.hasPrefix("demo-") }
             Task {
                 for item in persistentItems {
                     await self.deletePersistedItem(id: item.id)
                     await self.removeStartReactionIfNeeded(for: item)
+                }
+                for pr in persistentAuthored {
+                    await self.deletePersistedAuthoredPullRequest(id: pr.id)
                 }
             }
         }
@@ -2280,6 +2454,124 @@ public final class AppCoordinator {
                     launchMode: .nativeBackgroundSession
                 ),
                 remoteSessionStatus: .completed
+            )
+        ]
+    }
+
+    static func makePreviewAuthoredPullRequests() -> [AuthoredPullRequest] {
+        let base = Date(timeIntervalSince1970: 1_800_027_000)
+        let bobCR = AuthoredReview(
+            login: "bob",
+            isBot: false,
+            state: .changesRequested,
+            submittedAt: base.addingTimeInterval(-600),
+            bodyExcerpt: L("Two billing calculations miss timezone boundaries across month end")
+        )
+        let aliceApproved = AuthoredReview(
+            login: "alice",
+            isBot: false,
+            state: .approved,
+            submittedAt: base.addingTimeInterval(-1200),
+            bodyExcerpt: nil
+        )
+        let carolCommented = AuthoredReview(
+            login: "carol",
+            isBot: false,
+            state: .commented,
+            submittedAt: base.addingTimeInterval(-2400),
+            bodyExcerpt: L("Should we invalidate the secondary cache key too?")
+        )
+        let aliceApproved2 = AuthoredReview(
+            login: "alice",
+            isBot: false,
+            state: .approved,
+            submittedAt: base.addingTimeInterval(-3600),
+            bodyExcerpt: nil
+        )
+        let daveApproved = AuthoredReview(
+            login: "dave",
+            isBot: false,
+            state: .approved,
+            submittedAt: base.addingTimeInterval(-3000),
+            bodyExcerpt: nil
+        )
+
+        return [
+            AuthoredPullRequest(
+                repository: "acme/web",
+                number: 512,
+                title: "feat(billing): add usage-based plans",
+                url: URL(string: "https://github.com/acme/web/pull/512")!,
+                isDraft: false,
+                state: .open,
+                reviewDecision: "CHANGES_REQUESTED",
+                reviews: [aliceApproved, bobCR],
+                pendingReviewers: ["carol"],
+                commentCount: 6,
+                unresolvedThreadCount: 3,
+                updatedAt: "2026-12-07T07:42:00Z",
+                knownReviewKeys: [aliceApproved.reviewKey, bobCR.reviewKey],
+                unreadReviewKeys: [bobCR.reviewKey]
+            ),
+            AuthoredPullRequest(
+                repository: "acme/api",
+                number: 498,
+                title: "fix(cache): invalidate on key rotation",
+                url: URL(string: "https://github.com/acme/api/pull/498")!,
+                isDraft: false,
+                state: .open,
+                reviewDecision: nil,
+                reviews: [carolCommented],
+                pendingReviewers: ["carol", "dave"],
+                commentCount: 2,
+                unresolvedThreadCount: 1,
+                updatedAt: "2026-12-07T07:10:00Z",
+                knownReviewKeys: [carolCommented.reviewKey]
+            ),
+            AuthoredPullRequest(
+                repository: "acme/web",
+                number: 520,
+                title: "chore(ci): cache SwiftPM build artifacts",
+                url: URL(string: "https://github.com/acme/web/pull/520")!,
+                isDraft: true,
+                state: .open,
+                reviewDecision: nil,
+                reviews: [],
+                pendingReviewers: [],
+                commentCount: 0,
+                unresolvedThreadCount: 0,
+                updatedAt: "2026-12-07T06:30:00Z"
+            ),
+            AuthoredPullRequest(
+                repository: "acme/web",
+                number: 509,
+                title: "docs: describe the auto-start setting",
+                url: URL(string: "https://github.com/acme/web/pull/509")!,
+                isDraft: false,
+                state: .open,
+                reviewDecision: "APPROVED",
+                reviews: [aliceApproved2, daveApproved],
+                pendingReviewers: [],
+                commentCount: 2,
+                unresolvedThreadCount: 0,
+                updatedAt: "2026-12-07T05:50:00Z",
+                knownReviewKeys: [aliceApproved2.reviewKey, daveApproved.reviewKey]
+            ),
+            AuthoredPullRequest(
+                repository: "acme/api",
+                number: 487,
+                title: "fix(auth): refresh tokens before expiry",
+                url: URL(string: "https://github.com/acme/api/pull/487")!,
+                isDraft: false,
+                state: .merged,
+                reviewDecision: "APPROVED",
+                reviews: [aliceApproved2],
+                pendingReviewers: [],
+                commentCount: 1,
+                unresolvedThreadCount: 0,
+                updatedAt: "2026-12-06T18:00:00Z",
+                knownReviewKeys: [aliceApproved2.reviewKey],
+                archivedAt: base.addingTimeInterval(-7200)
             )
         ]
     }

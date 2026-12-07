@@ -327,6 +327,39 @@ public enum PreviewSnapshotter {
             to: dir.appendingPathComponent("completed-light.png")
         )
 
+        // PR #31：「我的 PR」标签页、详情页与设置分组预览
+        let myPRListCoord = AppCoordinator(previewMode: true)
+        myPRListCoord.selectedTab = .myPRs
+        render(
+            view: MenuBarContentView(coordinator: myPRListCoord),
+            scheme: .light,
+            height: 484,
+            language: language,
+            to: dir.appendingPathComponent("my-prs-list-light.png")
+        )
+
+        let myPRDetailCoord = AppCoordinator(previewMode: true)
+        myPRDetailCoord.selectedTab = .myPRs
+        render(
+            view: MenuBarContentView(coordinator: myPRDetailCoord, initialMyPRDetailID: "acme/web#512"),
+            scheme: .dark,
+            height: 472,
+            language: language,
+            to: dir.appendingPathComponent("my-prs-detail-dark.png")
+        )
+
+        let myPRSettingsCoord = AppCoordinator(previewMode: true)
+        myPRSettingsCoord.settings.myPRs.limitToRepositories = true
+        myPRSettingsCoord.settings.myPRs.repositories = ["acme/web", "acme/api"]
+        renderWindow(
+            view: MyPRSettingsFormPreview(coordinator: myPRSettingsCoord),
+            scheme: .light,
+            width: 560,
+            height: 430,
+            language: language,
+            to: dir.appendingPathComponent("settings-my-prs-light.png")
+        )
+
         renderMenuBarIconsSheet(to: dir.appendingPathComponent("menubar-icons-peekcat.png"), language: language)
         renderInboxShowcase(to: dir, language: language)
     }
@@ -710,14 +743,15 @@ public enum PreviewSnapshotter {
 
     private static func renderMenuBarIconsSheet(to url: URL, language: ResolvedLanguage) {
         let isZH = (language == .zhHans)
-        let states: [(label: String, isPaused: Bool, running: Int, pending: Int, draft: Int, err: Bool, blink: Bool, iconState: PeekCatMenuBarState)] = [
-            (isZH ? "空闲" : "Idle", false, 0, 0, 0, false, false, .idle),
-            (isZH ? "待确认 3" : "Pending 3", false, 0, 3, 0, false, false, .pending),
-            (isZH ? "执行中 1" : "Running 1", false, 1, 0, 0, false, false, .running(blinking: false)),
-            (isZH ? "执行眨眼" : "Blinking", false, 1, 0, 0, false, true, .running(blinking: true)),
-            (isZH ? "审查完成" : "Reviewed", false, 0, 0, 1, false, false, .draftReady),
-            (isZH ? "已暂停" : "Paused", true, 0, 0, 0, false, false, .paused),
-            (isZH ? "异常" : "Error", false, 0, 0, 0, true, false, .error)
+        let states: [(label: String, isPaused: Bool, running: Int, pending: Int, draft: Int, myPRUnread: Int, err: Bool, blink: Bool, iconState: PeekCatMenuBarState)] = [
+            (isZH ? "空闲" : "Idle", false, 0, 0, 0, 0, false, false, .idle),
+            (isZH ? "待确认 3" : "Pending 3", false, 0, 3, 0, 0, false, false, .pending),
+            (isZH ? "执行中 1" : "Running 1", false, 1, 0, 0, 0, false, false, .running(blinking: false)),
+            (isZH ? "执行眨眼" : "Blinking", false, 1, 0, 0, 0, false, true, .running(blinking: true)),
+            (isZH ? "审查完成" : "Reviewed", false, 0, 0, 1, 0, false, false, .draftReady),
+            (isZH ? "我的 PR 未读" : "My PRs", false, 0, 0, 0, 1, false, false, .idle),
+            (isZH ? "已暂停" : "Paused", true, 0, 0, 0, 0, false, false, .paused),
+            (isZH ? "异常" : "Error", false, 0, 0, 0, 0, true, false, .error)
         ]
 
         let sheet = VStack(alignment: .leading, spacing: 18) {
@@ -738,7 +772,8 @@ public enum PreviewSnapshotter {
                                 pendingCount: s.pending,
                                 draftReadyCount: s.draft,
                                 hasSyncError: s.err,
-                                isBlinking: s.blink
+                                isBlinking: s.blink,
+                                myPRUnreadCount: s.myPRUnread
                             )
                             .foregroundStyle(Color(white: 0.1))
                             Text(s.label)
@@ -766,7 +801,8 @@ public enum PreviewSnapshotter {
                                 pendingCount: s.pending,
                                 draftReadyCount: s.draft,
                                 hasSyncError: s.err,
-                                isBlinking: s.blink
+                                isBlinking: s.blink,
+                                myPRUnreadCount: s.myPRUnread
                             )
                             .foregroundStyle(Color(white: 0.95))
                             Text(s.label)
@@ -790,6 +826,7 @@ public enum PreviewSnapshotter {
                         VStack(spacing: 6) {
                             Image(nsImage: PeekCatMenuBarRenderer.renderImage(
                                 state: s.iconState,
+                                hasUnreadDot: s.myPRUnread > 0,
                                 pointSize: 54,
                                 pixelScale: 2,
                                 asTemplate: false,
@@ -808,7 +845,7 @@ public enum PreviewSnapshotter {
         }
         .padding(20)
 
-        renderWindow(view: sheet, scheme: .light, width: 620, height: 350, language: language, to: url)
+        renderWindow(view: sheet, scheme: .light, width: 710, height: 350, language: language, to: url)
     }
 
     private static func renderWindow<V: View>(
