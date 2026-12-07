@@ -14,13 +14,16 @@ struct FakeAgentCLI {
     ///   - exitCode: 退出码
     ///   - stderr: 回放到 stderr 的内容
     ///   - hangSeconds: >0 时先启动一个子进程 sleep 并等待它，用来模拟长时间运行（以及会派生子进程的真实 CLI）
+    ///   - leftoverChildSeconds: >0 时启动一个子进程 sleep 但**不等它**，CLI 自己照常输出并退出；
+    ///     子进程继承 stdout，CLI 退出后仍占着输出管道（模拟 npx / node 留下的后代进程）
     init(
         in directory: URL,
         name: String = "lody",
         stdoutLines: [String],
         exitCode: Int32 = 0,
         stderr: String = "",
-        hangSeconds: Int = 0
+        hangSeconds: Int = 0,
+        leftoverChildSeconds: Int = 0
     ) throws {
         let bin = directory.appendingPathComponent("bin", isDirectory: true)
         recordDir = directory.appendingPathComponent("record-\(name)", isDirectory: true)
@@ -33,9 +36,14 @@ struct FakeAgentCLI {
         try stderr.write(to: recordDir.appendingPathComponent("stderr.txt"), atomically: true, encoding: .utf8)
 
         let rec = recordDir.path
-        let hang = hangSeconds > 0
-            ? "sleep \(hangSeconds) &\necho $! > '\(rec)/child_pid'\nwait\n"
-            : ""
+        let hang: String
+        if hangSeconds > 0 {
+            hang = "sleep \(hangSeconds) &\necho $! > '\(rec)/child_pid'\nwait\n"
+        } else if leftoverChildSeconds > 0 {
+            hang = "sleep \(leftoverChildSeconds) &\necho $! > '\(rec)/child_pid'\n"
+        } else {
+            hang = ""
+        }
         let script = """
         #!/bin/sh
         printf '%s\\0' "$@" > '\(rec)/argv'

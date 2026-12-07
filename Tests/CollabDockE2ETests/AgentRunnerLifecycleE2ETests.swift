@@ -162,4 +162,72 @@ struct AgentRunnerLifecycleE2ETests {
         #expect(!isProcessAlive(childPID), "agent child process \(childPID) still alive (orphaned)")
         if isProcessAlive(childPID) { kill(childPID, SIGKILL) }
     }
+
+    /// SPEC（CI 偶发失败 d116046 暴露）：Foundation 的 `Process` 让 CLI 自成进程组，`terminate()` 会连同子进程一起结束；
+    /// 但只要 CLI 自己先退出（被单独的 SIGTERM 杀掉，或像 npx 那样正常退出却留下后代进程），
+    /// 再调 `terminate()` 就什么都不做——留下的子进程继续占着 stdout，run 要等它自己结束才返回。
+    /// 「停止」必须结束这次运行的整个进程组，不论 CLI 本身是否还在。
+    @Test(
+        "Cancelling after the CLI itself exited still kills the child it left holding the output pipe",
+        .timeLimit(.minutes(1))
+    )
+    func cancellationKillsLeftoverChildAfterCLIExited() async throws {
+        let workspace = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let fake = try FakeAgentCLI(
+            in: workspace,
+            name: "lody",
+            stdoutLines: [#"{"ok":true,"sessionId":"lody-cancel","status":"running"}"#],
+            leftoverChildSeconds: 20
+        )
+        let token = ProcessCancellationToken()
+        let runItem = item()
+        let snapshot = fake.environmentSnapshot(engine: .lody)
+        let target = LodyWorkspaceTarget.preparedLocalPath(workspace.path)
+        let plan = lodyPlan()
+
+        let task = Task {
+            try await AgentSessionRunner().run(
+                item: runItem,
+                plan: plan,
+                preset: TaskPreset.defaults[0],
+                workspaceURL: workspace,
+                environmentSnapshot: snapshot,
+                lodyConfig: LodyConfig(),
+                lodyWorkspaceTarget: target,
+                cancellationToken: token,
+                onProgress: { _ in }
+            )
+        }
+
+        // 等假 CLI 派生出子进程，并且 CLI 自己已经退出（子进程仍占着 stdout，run 还卡在读输出）
+        for _ in 0..<100 where fake.recordedPID("child_pid") == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let agentPID = try #require(fake.recordedPID())
+        let childPID = try #require(fake.recordedPID("child_pid"))
+        defer { if isProcessAlive(childPID) { kill(childPID, SIGKILL) } }
+        for _ in 0..<100 where isProcessAlive(agentPID) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        try #require(!isProcessAlive(agentPID), "precondition: the fake CLI itself should have exited")
+        try #require(isProcessAlive(childPID), "precondition: the child it left should still be running")
+
+        let cancelledAt = Date()
+        token.cancel()
+        let outcome = await task.result
+        let elapsed = Date().timeIntervalSince(cancelledAt)
+
+        switch outcome {
+        case .success:
+            Issue.record("a cancelled run must not succeed")
+        case .failure(let error):
+            guard case AgentRunnerError.cancelled = error else {
+                Issue.record("expected AgentRunnerError.cancelled, got \(error)"); break
+            }
+        }
+        #expect(elapsed < 5, "run returned \(Int(elapsed))s after cancel; expected < 5s")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(!isProcessAlive(childPID), "leftover child process \(childPID) still alive after cancel")
+    }
 }
