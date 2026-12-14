@@ -280,6 +280,18 @@ public struct LodyWorkspaceOption: Codable, Hashable, Sendable, Identifiable {
         }
         return name
     }
+
+    public func matches(selector rawSelector: String) -> Bool {
+        let target = rawSelector.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return false }
+        if id.caseInsensitiveCompare(target) == .orderedSame {
+            return true
+        }
+        if let slug, !slug.isEmpty, slug.caseInsensitiveCompare(target) == .orderedSame {
+            return true
+        }
+        return name.caseInsensitiveCompare(target) == .orderedSame
+    }
 }
 
 public struct LodyAgentConfigOption: Codable, Hashable, Sendable, Identifiable {
@@ -289,6 +301,8 @@ public struct LodyAgentConfigOption: Codable, Hashable, Sendable, Identifiable {
     public let models: [ModelOption]
     /// 该 Agent 支持的全部 ACP 执行模式（来自 `lody agent-config list --json` 的 `runConfig.modes`）
     public let modes: [AgentModeOption]
+    /// 标记 `modes` 是否来自 Lody 实时目录（false 表示远端缺失、由内置 `fallbackModes` 兜底，便于同工作区部分刷新时保留上次实时模式）
+    public let hasLiveModes: Bool
     /// Lody ACP `--config-option <key>=<value>` 对应的思考强度键（如 `thought_level` / `effort` / `reasoning_effort`）
     public let effortOptionKey: String?
     public let reasoningEffortValues: [String]
@@ -305,12 +319,15 @@ public struct LodyAgentConfigOption: Codable, Hashable, Sendable, Identifiable {
         effortOptionKey: String? = nil,
         reasoningEffortValues: [String] = [],
         readOnlyModeID: String? = nil,
-        availabilityState: String? = nil
+        availabilityState: String? = nil,
+        hasLiveModes: Bool? = nil
     ) {
         self.id = id
         self.name = name
         self.agentType = agentType
         self.models = models
+        let effectiveHasLiveModes = hasLiveModes ?? !modes.isEmpty
+        self.hasLiveModes = effectiveHasLiveModes
         self.modes = modes.isEmpty ? Self.fallbackModes(forAgentType: agentType ?? name) : modes
         self.effortOptionKey = effortOptionKey
         self.reasoningEffortValues = reasoningEffortValues
@@ -319,7 +336,7 @@ public struct LodyAgentConfigOption: Codable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, agentType, models, modes, effortOptionKey, reasoningEffortValues, readOnlyModeID, availabilityState
+        case id, name, agentType, models, modes, hasLiveModes, effortOptionKey, reasoningEffortValues, readOnlyModeID, availabilityState
     }
 
     public init(from decoder: Decoder) throws {
@@ -329,15 +346,43 @@ public struct LodyAgentConfigOption: Codable, Hashable, Sendable, Identifiable {
         let agentType = try? c.decodeIfPresent(String.self, forKey: .agentType)
         let models = (try? c.decodeIfPresent([ModelOption].self, forKey: .models)) ?? []
         let rawModes = (try? c.decodeIfPresent([AgentModeOption].self, forKey: .modes)) ?? []
+        let decodedHasLiveModes = (try? c.decodeIfPresent(Bool.self, forKey: .hasLiveModes)) ?? !rawModes.isEmpty
         self.id = id
         self.name = name
         self.agentType = agentType
         self.models = models
+        self.hasLiveModes = decodedHasLiveModes
         self.modes = rawModes.isEmpty ? Self.fallbackModes(forAgentType: agentType ?? name) : rawModes
         self.effortOptionKey = try? c.decodeIfPresent(String.self, forKey: .effortOptionKey)
         self.reasoningEffortValues = (try? c.decodeIfPresent([String].self, forKey: .reasoningEffortValues)) ?? []
         self.readOnlyModeID = try? c.decodeIfPresent(String.self, forKey: .readOnlyModeID)
         self.availabilityState = try? c.decodeIfPresent(String.self, forKey: .availabilityState)
+    }
+
+    /// 同工作区局部刷新时，若单个 Agent 本次缺少模型 / 实时模式 / 思考强度列表，则保留上次缓存的有效能力；
+    /// 一旦本次返回了非空动态模型或实时模式，则直接采用新值。
+    public func mergingPartial(from previous: LodyAgentConfigOption) -> LodyAgentConfigOption {
+        let mergedModels = models.isEmpty && !previous.models.isEmpty ? previous.models : models
+        let preservePreviousModes = !hasLiveModes && previous.hasLiveModes
+        let mergedModes = preservePreviousModes ? previous.modes : modes
+        let mergedHasLiveModes = preservePreviousModes ? true : hasLiveModes
+        let mergedReadOnlyModeID = preservePreviousModes ? previous.readOnlyModeID : (readOnlyModeID ?? previous.readOnlyModeID)
+        let preservePreviousEffort = reasoningEffortValues.isEmpty && !previous.reasoningEffortValues.isEmpty
+        let mergedEffortKey = preservePreviousEffort ? (previous.effortOptionKey ?? effortOptionKey) : (effortOptionKey ?? previous.effortOptionKey)
+        let mergedEffortValues = preservePreviousEffort ? previous.reasoningEffortValues : reasoningEffortValues
+
+        return LodyAgentConfigOption(
+            id: id,
+            name: name.isEmpty ? previous.name : name,
+            agentType: agentType ?? previous.agentType,
+            models: mergedModels,
+            modes: mergedModes,
+            effortOptionKey: mergedEffortKey,
+            reasoningEffortValues: mergedEffortValues,
+            readOnlyModeID: mergedReadOnlyModeID,
+            availabilityState: availabilityState ?? previous.availabilityState,
+            hasLiveModes: mergedHasLiveModes
+        )
     }
 
     /// 离线或旧缓存未包含 modes 列表时，按 agentType 提供与真实 Lody CLI 对齐的模式列表
@@ -476,6 +521,140 @@ public struct LodyCatalogSnapshot: Codable, Equatable, Sendable {
 
     public var totalModelCount: Int {
         agentConfigs.reduce(0) { $0 + $1.models.count }
+    }
+
+    /// 将工作区选择器（ID / slug / name）归一化到已知工作区 ID；未命中时保留清洗后的原选择器。
+    public static func resolveCanonicalWorkspaceID(
+        for rawSelector: String?,
+        in workspaces: [LodyWorkspaceOption]
+    ) -> String? {
+        guard let selector = rawSelector?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !selector.isEmpty else {
+            return nil
+        }
+        if let matched = workspaces.first(where: { $0.matches(selector: selector) }) {
+            return matched.id
+        }
+        return selector
+    }
+
+    /// 判断当前目录快照是否归属于给定的工作区选择器（空选择器表示跟随默认工作区，视为兼容）。
+    public func matchesWorkspace(
+        selector rawSelector: String?,
+        knownWorkspaces extraWorkspaces: [LodyWorkspaceOption] = []
+    ) -> Bool {
+        let allWorkspaces = workspaces + extraWorkspaces
+        guard let targetCanonical = Self.resolveCanonicalWorkspaceID(for: rawSelector, in: allWorkspaces) else {
+            return true
+        }
+        guard let currentCanonical = Self.resolveCanonicalWorkspaceID(for: workspaceID, in: allWorkspaces) else {
+            return false
+        }
+        return currentCanonical.caseInsensitiveCompare(targetCanonical) == .orderedSame
+    }
+
+    /// 切换工作区时清掉旧工作区专属数据（`agentConfigs` 与 `linkedGitHubRepos`），保留全局工作区列表与本地项目。
+    public func clearedForWorkspaceSwitch(to rawSelector: String?) -> LodyCatalogSnapshot {
+        let targetID = Self.resolveCanonicalWorkspaceID(for: rawSelector, in: workspaces)
+        return LodyCatalogSnapshot(
+            workspaceID: targetID,
+            workspaces: workspaces,
+            agentConfigs: [],
+            localProjects: localProjects,
+            linkedGitHubRepos: [],
+            fetchedAt: fetchedAt
+        )
+    }
+
+    /// 合并一次目录刷新结果：
+    /// - 首次无缓存时直接返回本次结果（允许部分回退）；
+    /// - 切换工作区时绝不把旧工作区的 `agentConfigs` / `linkedGitHubRepos` 串用到新工作区；
+    /// - 同一工作区的部分失败、解析异常或不完整空结果保留上次有效的 Agent、动态模型、实时模式与绑定仓库，同时吸纳新拉到的工作区与本地项目；
+    /// - 后续成功刷新拿到新的非空 Agent / 模型 / 模式时立即更新。
+    public static func mergingRefresh(
+        previous: LodyCatalogSnapshot?,
+        incoming: LodyCatalogSnapshot,
+        requestedWorkspace: String? = nil
+    ) -> LodyCatalogSnapshot {
+        guard let previous else {
+            return incoming
+        }
+
+        let mergedWorkspaces = incoming.workspaces.isEmpty ? previous.workspaces : incoming.workspaces
+        let mergedProjects = incoming.localProjects.isEmpty ? previous.localProjects : incoming.localProjects
+        let allWorkspaces = mergedWorkspaces + previous.workspaces
+
+        guard isSameWorkspace(previous: previous, incoming: incoming, requestedWorkspace: requestedWorkspace) else {
+            let targetWorkspaceID = incoming.workspaceID
+                ?? resolveCanonicalWorkspaceID(for: requestedWorkspace, in: allWorkspaces)
+            return LodyCatalogSnapshot(
+                workspaceID: targetWorkspaceID,
+                workspaces: mergedWorkspaces,
+                agentConfigs: incoming.agentConfigs,
+                localProjects: mergedProjects,
+                linkedGitHubRepos: incoming.linkedGitHubRepos,
+                fetchedAt: incoming.fetchedAt
+            )
+        }
+
+        let mergedAgents: [LodyAgentConfigOption]
+        if incoming.agentConfigs.isEmpty {
+            mergedAgents = previous.agentConfigs
+        } else {
+            let previousByID = Dictionary(uniqueKeysWithValues: previous.agentConfigs.map { ($0.id, $0) })
+            mergedAgents = incoming.agentConfigs.map { incomingAgent in
+                if let prevAgent = previousByID[incomingAgent.id] {
+                    return incomingAgent.mergingPartial(from: prevAgent)
+                }
+                return incomingAgent
+            }
+        }
+
+        let mergedRepos = incoming.linkedGitHubRepos.isEmpty ? previous.linkedGitHubRepos : incoming.linkedGitHubRepos
+        let mergedWorkspaceID = incoming.workspaceID
+            ?? previous.workspaceID
+            ?? resolveCanonicalWorkspaceID(for: requestedWorkspace, in: allWorkspaces)
+
+        return LodyCatalogSnapshot(
+            workspaceID: mergedWorkspaceID,
+            workspaces: mergedWorkspaces,
+            agentConfigs: mergedAgents,
+            localProjects: mergedProjects,
+            linkedGitHubRepos: mergedRepos,
+            fetchedAt: incoming.fetchedAt
+        )
+    }
+
+    private static func isSameWorkspace(
+        previous: LodyCatalogSnapshot,
+        incoming: LodyCatalogSnapshot,
+        requestedWorkspace: String?
+    ) -> Bool {
+        let allWorkspaces = incoming.workspaces + previous.workspaces
+        let prevCanonical = resolveCanonicalWorkspaceID(for: previous.workspaceID, in: allWorkspaces)
+        let nextCanonical = resolveCanonicalWorkspaceID(for: incoming.workspaceID, in: allWorkspaces)
+
+        if let req = requestedWorkspace?.trimmingCharacters(in: .whitespacesAndNewlines), !req.isEmpty {
+            guard previous.matchesWorkspace(selector: req, knownWorkspaces: incoming.workspaces) else {
+                return false
+            }
+            if let prevCanonical, let nextCanonical {
+                return prevCanonical.caseInsensitiveCompare(nextCanonical) == .orderedSame
+            }
+            return true
+        }
+
+        if let prevCanonical, let nextCanonical {
+            return prevCanonical.caseInsensitiveCompare(nextCanonical) == .orderedSame
+        }
+        if nextCanonical == nil {
+            return true
+        }
+        if let nextCanonical {
+            return previous.workspaces.isEmpty
+                || previous.workspaces.first?.matches(selector: nextCanonical) == true
+        }
+        return false
     }
 
     /// 优先按 git origin `owner/repo` 匹配 Lody 本地项目，其次按仓库短名匹配
