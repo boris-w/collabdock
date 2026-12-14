@@ -331,6 +331,41 @@ struct LodyCatalogRefreshAppSpecTests {
         #expect(coord.lodyCatalog?.workspaces.count == 2)
     }
 
+    @Test("Returning to the default workspace cannot restore the old explicit selection after restarting offline")
+    func defaultSwitchClearsDiskScope() async {
+        var settings = AppSettings()
+        settings.lodyConfig.workspace = Self.wsBeta.id
+        let beta = LodyCatalogSnapshot(
+            workspaceID: Self.wsBeta.id, workspaces: [Self.wsAlpha, Self.wsBeta],
+            agentConfigs: [LodyAgentConfigOption(id: Self.betaAgentID, name: "Beta Codex")],
+            linkedGitHubRepos: ["acme/beta"]
+        )
+        let detector = ScriptedCatalogEnvironment { _ in nil }
+        let (coord, store) = makeCoordinator(settings: settings, cachedCatalog: beta, detector: detector)
+        coord.settings.lodyConfig.workspace = ""
+        await coord.refreshLodyCatalog()
+        let (restarted, _) = makeCoordinator(settings: store.load(), cachedCatalog: store.currentCache, detector: detector)
+        #expect(restarted.lodyCatalog?.agentConfigs.isEmpty == true)
+        #expect(restarted.lodyCatalog?.linkedGitHubRepos.isEmpty == true)
+    }
+
+    @Test("An explicitly requested workspace ignores a response identified as a different workspace")
+    func ignoresMismatchedResponse() async {
+        var settings = AppSettings()
+        settings.lodyConfig.workspace = Self.wsBeta.id
+        settings.lodyConfig.defaultAgentConfig = "codex"
+        let alpha = LodyCatalogSnapshot(
+            workspaceID: Self.wsAlpha.id, workspaces: [Self.wsAlpha, Self.wsBeta],
+            agentConfigs: Self.makeSevenAlphaAgents(), linkedGitHubRepos: ["acme/alpha"]
+        )
+        let detector = ScriptedCatalogEnvironment { _ in alpha }
+        let (coord, store) = makeCoordinator(settings: settings, detector: detector)
+        await coord.refreshLodyCatalog()
+        #expect(coord.lodyCatalog == nil)
+        #expect(store.currentCache == nil)
+        #expect(coord.settings.lodyConfig.defaultAgentConfig == "codex")
+    }
+
     @Test("A late in-flight refresh for the previous workspace cannot overwrite the newly selected workspace")
     func inFlightWorkspaceSwitchDoesNotOverwrite() async {
         var settings = AppSettings()

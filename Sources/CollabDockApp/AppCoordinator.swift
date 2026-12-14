@@ -749,8 +749,13 @@ public final class AppCoordinator {
             if !current.matchesWorkspace(selector: newWorkspace) {
                 self.lodyCatalog = current.clearedForWorkspaceSwitch(to: newWorkspace)
             }
-        } else if !oldWorkspace.isEmpty, current.workspaces.count != 1 {
-            self.lodyCatalog = current.clearedForWorkspaceSwitch(to: nil)
+        } else if !oldWorkspace.isEmpty {
+            if current.workspaces.count == 1, let only = current.workspaces.first,
+               current.matchesWorkspace(selector: only.id) { return }
+            // 跟随默认工作区时，重启无法再从设置推断原来的显式选择。
+            let cleared = current.clearedForWorkspaceSwitch(to: nil)
+            self.lodyCatalog = cleared
+            if !isPreviewMode { settingsStore.saveLodyCatalogCache(cleared) }
         }
     }
 
@@ -781,6 +786,13 @@ public final class AppCoordinator {
             }
 
             guard let catalog else { continue }
+            // 插件可能返回了别的工作区的结果。确认冲突时跳过整个快照，避免迁移到错误的 Agent。
+            let knownWorkspaces = lodyCatalog?.workspaces ?? []
+            if !requestedWS.isEmpty, catalog.workspaceID != nil,
+               !catalog.matchesWorkspace(selector: requestedWS, knownWorkspaces: knownWorkspaces),
+               (catalog.workspaces + knownWorkspaces).contains(where: { $0.matches(selector: requestedWS) }) {
+                continue
+            }
 
             let merged = LodyCatalogSnapshot.mergingRefresh(
                 previous: self.lodyCatalog,

@@ -398,8 +398,9 @@ public struct EnvironmentDetector: EnvironmentDetecting {
         }
         let workspaceID = root["workspaceId"] as? String
 
+        var seen = Set<String>()
         let configs: [LodyAgentConfigOption] = rawItems.compactMap { item in
-            guard let id = item["id"] as? String, !id.isEmpty else { return nil }
+            guard let id = item["id"] as? String, !id.isEmpty, seen.insert(id).inserted else { return nil }
             let name = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? id
             let agentType = item["agentType"] as? String
             let availability = (item["availability"] as? [String: Any])?["state"] as? String
@@ -489,24 +490,30 @@ public struct EnvironmentDetector: EnvironmentDetecting {
 
     /// 从 `lody project list --json` 输出中提取本地项目，并读取 `.git/config` 关联 `owner/repo`
     public static func parseLodyLocalProjectsOutput(_ output: String) -> [LodyLocalProjectOption] {
+        projectList(from: output) ?? []
+    }
+
+    /// nil 表示请求或解析失败，空数组表示 Lody 确认已无项目。
+    private static func projectList(from output: String) -> [LodyLocalProjectOption]? {
         guard let root = extractJSONObject(from: output),
-              (root["ok"] as? Bool) != false else { return [] }
+              (root["ok"] as? Bool) != false else { return nil }
         var rawProjects: [[String: Any]] = []
         if let result = root["result"] as? [String: Any],
            let workspaces = result["workspaces"] as? [[String: Any]] {
             for ws in workspaces {
-                if let projects = ws["projects"] as? [[String: Any]] {
-                    rawProjects.append(contentsOf: projects)
-                }
+                guard let projects = ws["projects"] as? [[String: Any]] else { return nil }
+                rawProjects.append(contentsOf: projects)
             }
         } else if let direct = root["projects"] as? [[String: Any]] {
             rawProjects = direct
         } else if let items = root["items"] as? [[String: Any]] {
             rawProjects = items
+        } else {
+            return nil
         }
 
         var seen: Set<String> = []
-        return rawProjects.compactMap { p in
+        let projects: [LodyLocalProjectOption] = rawProjects.compactMap { p in
             let id = (p["localProjectId"] as? String) ?? (p["id"] as? String) ?? ""
             guard !id.isEmpty, !seen.contains(id) else { return nil }
             seen.insert(id)
@@ -521,16 +528,20 @@ public struct EnvironmentDetector: EnvironmentDetecting {
                 repositoryFullName: repoFullName
             )
         }
+        return !rawProjects.isEmpty && projects.isEmpty ? nil : projects
     }
 
     /// 从 `lody github list --json` 输出中提取工作区云端已绑定的 GitHub 仓库列表
     public static func parseLodyLinkedReposOutput(_ output: String) -> [String] {
+        linkedRepoList(from: output) ?? []
+    }
+
+    private static func linkedRepoList(from output: String) -> [String]? {
         guard let root = extractJSONObject(from: output),
-              (root["ok"] as? Bool) != false else { return [] }
-        let rawRepos = (root["repositories"] as? [[String: Any]])
-            ?? (root["items"] as? [[String: Any]])
-            ?? []
-        return rawRepos.compactMap { item in
+              (root["ok"] as? Bool) != false,
+              let rawRepos = (root["repositories"] as? [[String: Any]]) ?? (root["items"] as? [[String: Any]])
+        else { return nil }
+        let repos: [String] = rawRepos.compactMap { item in
             if let full = item["fullName"] as? String, !full.isEmpty { return full }
             if let full = item["full_name"] as? String, !full.isEmpty { return full }
             if let owner = item["owner"] as? String, let name = item["name"] as? String {
@@ -538,6 +549,7 @@ public struct EnvironmentDetector: EnvironmentDetecting {
             }
             return nil
         }
+        return !rawRepos.isEmpty && repos.isEmpty ? nil : repos
     }
 
     /// 通过本机 `lody` 或 `npx -y lody` 实时拉取用户的 Lody 工作区、Agent Config、本地项目与云端绑定仓库
@@ -598,10 +610,10 @@ public struct EnvironmentDetector: EnvironmentDetecting {
         let (agentRes, wsRes, projRes, ghRepoRes) = await (agentOut, wsOut, projOut, ghRepoOut)
         let parsedAgents = agentRes.succeeded ? Self.parseLodyAgentConfigsOutput(agentRes.stdout) : nil
         let parsedWorkspaces = wsRes.succeeded ? Self.parseLodyWorkspacesOutput(wsRes.stdout) : []
-        let parsedProjects = projRes.succeeded ? Self.parseLodyLocalProjectsOutput(projRes.stdout) : []
-        let parsedLinkedRepos = ghRepoRes.succeeded ? Self.parseLodyLinkedReposOutput(ghRepoRes.stdout) : []
+        let parsedProjects = projRes.succeeded ? Self.projectList(from: projRes.stdout) : nil
+        let parsedLinkedRepos = ghRepoRes.succeeded ? Self.linkedRepoList(from: ghRepoRes.stdout) : nil
 
-        if parsedAgents == nil && parsedWorkspaces.isEmpty && parsedProjects.isEmpty {
+        if parsedAgents == nil && parsedWorkspaces.isEmpty && parsedProjects == nil && parsedLinkedRepos == nil {
             return nil
         }
 
@@ -614,17 +626,21 @@ public struct EnvironmentDetector: EnvironmentDetecting {
                 in: parsedWorkspaces
             )
         } else {
-            resolvedWorkspaceID = parsedWorkspaces.first?.id
+            // 多个工作区时列表顺序不能证明默认工作区已变更。
+            resolvedWorkspaceID = parsedWorkspaces.count == 1 ? parsedWorkspaces.first?.id : nil
         }
 
-        return LodyCatalogSnapshot(
+        var snapshot = LodyCatalogSnapshot(
             workspaceID: resolvedWorkspaceID,
             workspaces: parsedWorkspaces,
             agentConfigs: parsedAgents?.agentConfigs ?? [],
-            localProjects: parsedProjects,
-            linkedGitHubRepos: parsedLinkedRepos,
+            localProjects: parsedProjects ?? [],
+            linkedGitHubRepos: parsedLinkedRepos ?? [],
             fetchedAt: Date()
         )
+        snapshot.confirmedEmptyProjects = parsedProjects?.isEmpty == true
+        snapshot.confirmedEmptyLinkedRepos = parsedLinkedRepos?.isEmpty == true
+        return snapshot
     }
 
     /// Lody 异步会话实时状态与用量快照（通过 `lody session show <id> --json` 回拉，关联 ITER-014, ITER-015）

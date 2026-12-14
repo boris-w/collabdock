@@ -62,6 +62,68 @@ struct LodyCatalogRefreshSpecTests {
         CLIProbeStatus(name: "lody", isInstalled: true, executablePath: path)
     }
 
+    @Test("The first listed workspace is not necessarily the default when the Agent request fails")
+    func unknownDefaultDoesNotDiscardCachedAgents() async throws {
+        let runner = FakeProcessRunner()
+        runner.on("lody", ["workspace", "list", "--json"], stdout: """
+        {"ok":true,"workspaces":[{"id":"ws-beta-2222"},{"id":"ws-alpha-1111"}]}
+        """)
+        let result = await EnvironmentDetector(runner: runner).fetchLodyCatalog(
+            lodyProbe: lodyProbe("/usr/bin/lody"), resolvedPATH: "/usr/bin"
+        )
+        let incoming = try #require(result)
+        let merged = LodyCatalogSnapshot.mergingRefresh(previous: Self.alphaCatalog, incoming: incoming)
+        #expect(merged.workspaceID == Self.wsAlpha.id)
+        #expect(merged.agentConfigs == Self.alphaCatalog.agentConfigs)
+        #expect(merged.workspaces.first?.id == Self.wsBeta.id)
+    }
+
+    @Test("A successful empty list removes the last project or repo, while a failed list keeps the cache")
+    func confirmedEmptyRoutingLists() async throws {
+        for success in [false, true] {
+            let runner = FakeProcessRunner()
+            runner.on("lody", ["agent-config", "list", "--json"], stdout: """
+            {"ok":true,"workspaceId":"ws-alpha-1111","items":[]}
+            """)
+            runner.on("lody", ["project", "list", "--json"],
+                      stdout: #"{"ok":true,"result":{"workspaces":[{"projects":[]}]}}"#, exitCode: success ? 0 : 1)
+            runner.on("lody", ["github", "list", "--json"],
+                      stdout: success ? #"{"ok":true,"repositories":[]}"# : #"{"ok":false,"repositories":[]}"#)
+            let fetched = await EnvironmentDetector(runner: runner).fetchLodyCatalog(
+                lodyProbe: lodyProbe("/usr/bin/lody"), resolvedPATH: "/usr/bin"
+            )
+            let merged = LodyCatalogSnapshot.mergingRefresh(previous: Self.alphaCatalog, incoming: try #require(fetched))
+            #expect(merged.agentConfigs == Self.alphaCatalog.agentConfigs)
+            #expect(merged.localProjects.isEmpty == success)
+            #expect(merged.linkedGitHubRepos.isEmpty == success)
+        }
+    }
+
+    @Test("Repeated IDs from the CLI or old cache do not break the next refresh")
+    func duplicateAgentIDs() throws {
+        let response = """
+        {"workspaceId":"ws-alpha-1111","items":[{"id":"\(Self.codexUUID)","name":"Codex"},{"id":"\(Self.codexUUID)"}]}
+        """
+        let parsed = try #require(EnvironmentDetector.parseLodyAgentConfigsOutput(response))
+        try #require(parsed.agentConfigs.count == 1)
+        let old = LodyCatalogSnapshot(workspaceID: Self.wsAlpha.id, agentConfigs: [Self.codexInitial, Self.codexInitial])
+        let merged = LodyCatalogSnapshot.mergingRefresh(previous: old, incoming: parsed)
+        #expect(merged.agentConfigs.first?.models == Self.codexInitial.models)
+    }
+
+    @Test("A partial Agent payload cannot replace a cached display name with its raw ID")
+    func incompleteNameAndRefreshedModes() throws {
+        let response = """
+        {"items":[{"id":"\(Self.codexUUID)","runConfig":{"modes":[{"id":"agent"}]}}],"workspaceId":"ws-alpha-1111"}
+        """
+        let incoming = try #require(EnvironmentDetector.parseLodyAgentConfigsOutput(response))
+        let merged = LodyCatalogSnapshot.mergingRefresh(previous: Self.alphaCatalog, incoming: incoming)
+        let agent = try #require(merged.agentConfigs.first)
+        #expect(agent.name == "Codex")
+        #expect(agent.modes.map(\.id) == ["agent"])
+        #expect(agent.readOnlyModeID == nil)
+    }
+
     @Test("fetchLodyCatalog resolves workspaceID to the explicitly requested workspace when agent-config list fails")
     func explicitWorkspacePreservedWhenAgentsFail() async throws {
         let bins = try FakeBinaries(["lody"])

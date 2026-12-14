@@ -366,14 +366,14 @@ public struct LodyAgentConfigOption: Codable, Hashable, Sendable, Identifiable {
         let preservePreviousModes = !hasLiveModes && previous.hasLiveModes
         let mergedModes = preservePreviousModes ? previous.modes : modes
         let mergedHasLiveModes = preservePreviousModes ? true : hasLiveModes
-        let mergedReadOnlyModeID = preservePreviousModes ? previous.readOnlyModeID : (readOnlyModeID ?? previous.readOnlyModeID)
+        let mergedReadOnlyModeID = preservePreviousModes ? previous.readOnlyModeID : readOnlyModeID
         let preservePreviousEffort = reasoningEffortValues.isEmpty && !previous.reasoningEffortValues.isEmpty
         let mergedEffortKey = preservePreviousEffort ? (previous.effortOptionKey ?? effortOptionKey) : (effortOptionKey ?? previous.effortOptionKey)
         let mergedEffortValues = preservePreviousEffort ? previous.reasoningEffortValues : reasoningEffortValues
 
         return LodyAgentConfigOption(
             id: id,
-            name: name.isEmpty ? previous.name : name,
+            name: name.isEmpty || name == id ? previous.name : name,
             agentType: agentType ?? previous.agentType,
             models: mergedModels,
             modes: mergedModes,
@@ -489,6 +489,10 @@ public struct LodyCatalogSnapshot: Codable, Equatable, Sendable {
     public let linkedGitHubRepos: [String]
     public let fetchedAt: Date
 
+    // 仅本次 CLI 刷新有效，磁盘快照只保存合并后的列表。成功返回空列表代表用户已删除最后一项。
+    var confirmedEmptyProjects = false
+    var confirmedEmptyLinkedRepos = false
+
     public init(
         workspaceID: String? = nil,
         workspaces: [LodyWorkspaceOption] = [],
@@ -532,7 +536,8 @@ public struct LodyCatalogSnapshot: Codable, Equatable, Sendable {
               !selector.isEmpty else {
             return nil
         }
-        if let matched = workspaces.first(where: { $0.matches(selector: selector) }) {
+        if let matched = workspaces.first(where: { $0.id == selector })
+            ?? workspaces.first(where: { $0.matches(selector: selector) }) {
             return matched.id
         }
         return selector
@@ -581,7 +586,8 @@ public struct LodyCatalogSnapshot: Codable, Equatable, Sendable {
         }
 
         let mergedWorkspaces = incoming.workspaces.isEmpty ? previous.workspaces : incoming.workspaces
-        let mergedProjects = incoming.localProjects.isEmpty ? previous.localProjects : incoming.localProjects
+        let mergedProjects = incoming.localProjects.isEmpty && !incoming.confirmedEmptyProjects
+            ? previous.localProjects : incoming.localProjects
         let allWorkspaces = mergedWorkspaces + previous.workspaces
 
         guard isSameWorkspace(previous: previous, incoming: incoming, requestedWorkspace: requestedWorkspace) else {
@@ -601,7 +607,7 @@ public struct LodyCatalogSnapshot: Codable, Equatable, Sendable {
         if incoming.agentConfigs.isEmpty {
             mergedAgents = previous.agentConfigs
         } else {
-            let previousByID = Dictionary(uniqueKeysWithValues: previous.agentConfigs.map { ($0.id, $0) })
+            let previousByID = Dictionary(previous.agentConfigs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             mergedAgents = incoming.agentConfigs.map { incomingAgent in
                 if let prevAgent = previousByID[incomingAgent.id] {
                     return incomingAgent.mergingPartial(from: prevAgent)
@@ -610,7 +616,8 @@ public struct LodyCatalogSnapshot: Codable, Equatable, Sendable {
             }
         }
 
-        let mergedRepos = incoming.linkedGitHubRepos.isEmpty ? previous.linkedGitHubRepos : incoming.linkedGitHubRepos
+        let mergedRepos = incoming.linkedGitHubRepos.isEmpty && !incoming.confirmedEmptyLinkedRepos
+            ? previous.linkedGitHubRepos : incoming.linkedGitHubRepos
         let mergedWorkspaceID = incoming.workspaceID
             ?? previous.workspaceID
             ?? resolveCanonicalWorkspaceID(for: requestedWorkspace, in: allWorkspaces)
@@ -651,8 +658,7 @@ public struct LodyCatalogSnapshot: Codable, Equatable, Sendable {
             return true
         }
         if let nextCanonical {
-            return previous.workspaces.isEmpty
-                || previous.workspaces.first?.matches(selector: nextCanonical) == true
+            return previous.workspaces.count == 1 && previous.workspaces.first?.matches(selector: nextCanonical) == true
         }
         return false
     }

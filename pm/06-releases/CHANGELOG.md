@@ -5,10 +5,8 @@
 ## [Unreleased]
 
 ### Fixed
-- **修复刷新 Lody 目录遇到部分空结果或临时失败时清空有效 Agent / 模型 / 模式缓存的问题**：
-  - `LodyCatalogSnapshot` 新增 `mergingRefresh(previous:incoming:requestedWorkspace:)`、`matchesWorkspace(selector:knownWorkspaces:)` 与 `clearedForWorkspaceSwitch(to:)`，`LodyAgentConfigOption` 新增 `hasLiveModes`（兼容旧缓存解码）与 `mergingPartial(from:)`：同一工作区的临时失败、解析异常或空 `agentConfigs` / 局部缺省模型与模式结果均保留上次有效的 Agent、动态模型和实时模式，同时吸纳新拉到的工作区与本地项目；首次无缓存保持正常回退；后续成功刷新立即更新新增动态模型与模式；切换工作区时绝不串用旧工作区的 Agent 或绑定仓库。
-  - `EnvironmentDetector.fetchLodyCatalog` 校验 4 条子命令退出码并忽略 `ok: false` 响应，在显式指定工作区且 `agent-config list` 失败时按请求工作区解析 `workspaceID`（避免误落回 `workspaces.first`），同时强化多行 JSON 提取以兼容含 `{...}` 的前导传输日志。
-  - `AppCoordinator` 在启动加载缓存、切换目标工作区与 `refreshLodyCatalog()` 期间做好工作区隔离与在途刷新防串扰，且局部失败或空结果绝不改写用户偏好。
+- **刷新 Lody 目录时保留上次可用的 Agent、模型和模式**（#37）。同一工作区临时读取失败或 Agent 列表为空时，任务详情仍能显示已缓存的名称和选项。下次读取成功后会更新可用模型。
+- 切换工作区时忽略旧工作区迟到的刷新结果。Lody 确认已移除最后一个本地项目或解绑最后一个仓库后，CollabDock 也会清除相应的缓存。
 
 ## [0.3.0] - 2026-12-10
 
