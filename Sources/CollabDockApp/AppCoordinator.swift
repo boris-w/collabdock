@@ -35,6 +35,11 @@ public final class AppCoordinator {
             if oldValue.myPRs != settings.myPRs {
                 recomputeMyPRDerivedState()
             }
+            let oldLodyWS = oldValue.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+            let newLodyWS = settings.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+            if oldLodyWS != newLodyWS {
+                reconcileLodyCatalogForWorkspaceChange(from: oldLodyWS, to: newLodyWS)
+            }
             guard !isPreviewMode else { return }
             persistSettings()
             if oldValue.launchAtLogin != settings.launchAtLogin {
@@ -123,6 +128,7 @@ public final class AppCoordinator {
     private var isReconcilingPRStates: Bool = false
     private var lastMyPRSyncAt: Date? = nil
     private var isSyncingMyPRs: Bool = false
+    private var pendingLodyCatalogRefresh: Bool = false
     /// 正在发 DELETE 撤销中的 👀 键（`itemID|reactionID`），防止并发状态对齐重复发起删除
     private var inFlightReactionRemovalKeys: Set<String> = []
     /// 连续自动开始失败时的最近一次错误文案（相同错误连续出现只通知一次，中间成功过则重置）
@@ -185,7 +191,13 @@ public final class AppCoordinator {
         } else {
             let loadedSettings = settingsStore.load()
             self.settings = loadedSettings
-            self.lodyCatalog = settingsStore.loadLodyCatalogCache()
+            let loadedCatalog = settingsStore.loadLodyCatalogCache()
+            let configuredWS = loadedSettings.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let loadedCatalog, !configuredWS.isEmpty, !loadedCatalog.matchesWorkspace(selector: configuredWS) {
+                self.lodyCatalog = loadedCatalog.clearedForWorkspaceSwitch(to: configuredWS)
+            } else {
+                self.lodyCatalog = loadedCatalog
+            }
             let initialInterval = max(60, loadedSettings.pollIntervalSeconds)
             self.effectivePollIntervalSeconds = initialInterval
             self.items = []
@@ -731,34 +743,84 @@ public final class AppCoordinator {
         }
     }
 
+    private func reconcileLodyCatalogForWorkspaceChange(from oldWorkspace: String, to newWorkspace: String) {
+        guard let current = lodyCatalog else { return }
+        if !newWorkspace.isEmpty {
+            if !current.matchesWorkspace(selector: newWorkspace) {
+                self.lodyCatalog = current.clearedForWorkspaceSwitch(to: newWorkspace)
+            }
+        } else if !oldWorkspace.isEmpty {
+            if current.workspaces.count == 1, let only = current.workspaces.first,
+               current.matchesWorkspace(selector: only.id) { return }
+            // 跟随默认工作区时，重启无法再从设置推断原来的显式选择。
+            let cleared = current.clearedForWorkspaceSwitch(to: nil)
+            self.lodyCatalog = cleared
+            if !isPreviewMode { settingsStore.saveLodyCatalogCache(cleared) }
+        }
+    }
+
     public func refreshLodyCatalog() async {
-        guard !isPreviewMode, !isRefreshingLodyCatalog else { return }
+        guard !isPreviewMode else { return }
+        if isRefreshingLodyCatalog {
+            pendingLodyCatalogRefresh = true
+            return
+        }
         guard let lodyProbe = environment?.engines[.lody], lodyProbe.isInstalled else { return }
         isRefreshingLodyCatalog = true
         defer { isRefreshingLodyCatalog = false }
 
-        let ws = settings.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let catalog = await detector.fetchLodyCatalog(
-            lodyProbe: lodyProbe,
-            workspace: ws.isEmpty ? nil : ws,
-            resolvedPATH: environment?.resolvedPATH
-        ) {
-            self.lodyCatalog = catalog
-            settingsStore.saveLodyCatalogCache(catalog)
+        repeat {
+            pendingLodyCatalogRefresh = false
+            let requestedWS = settings.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+            let catalog = await detector.fetchLodyCatalog(
+                lodyProbe: lodyProbe,
+                workspace: requestedWS.isEmpty ? nil : requestedWS,
+                resolvedPATH: environment?.resolvedPATH
+            )
+
+            let activeWS = settings.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+            if activeWS != requestedWS {
+                // 刷新期间用户切换了目标工作区：忽略旧工作区结果并按新工作区重拉，绝不串用旧目录
+                pendingLodyCatalogRefresh = true
+                continue
+            }
+
+            guard let catalog else { continue }
+            // 插件可能返回了别的工作区的结果。确认冲突时跳过整个快照，避免迁移到错误的 Agent。
+            let knownWorkspaces = lodyCatalog?.workspaces ?? []
+            if !requestedWS.isEmpty, catalog.workspaceID != nil,
+               !catalog.matchesWorkspace(selector: requestedWS, knownWorkspaces: knownWorkspaces),
+               (catalog.workspaces + knownWorkspaces).contains(where: { $0.matches(selector: requestedWS) }) {
+                continue
+            }
+
+            let merged = LodyCatalogSnapshot.mergingRefresh(
+                previous: self.lodyCatalog,
+                incoming: catalog,
+                requestedWorkspace: requestedWS.isEmpty ? nil : requestedWS
+            )
+            self.lodyCatalog = merged
+            settingsStore.saveLodyCatalogCache(merged)
             refreshDiscoveredLocalRepos()
 
-            // 将旧版别名（如 "antigravity" / "claude" / "codex"）平滑绑定到真实发现的 Lody Agent Config ID
-            let currentSelector = settings.lodyConfig.defaultAgentConfig
-            if currentSelector != "default",
-               let matched = catalog.matchAgentConfig(selector: currentSelector),
-               matched.id != currentSelector {
-                if let savedModel = settings.lodyConfig.defaultModelByAgentConfig[currentSelector],
-                   settings.lodyConfig.defaultModelByAgentConfig[matched.id] == nil {
-                    settings.lodyConfig.defaultModelByAgentConfig[matched.id] = savedModel
+            // 仅在本次刷新实际拿到非空 Agent 列表时才做旧版别名迁移；局部失败或空结果绝不改写用户偏好
+            if !catalog.agentConfigs.isEmpty {
+                let currentSelector = settings.lodyConfig.defaultAgentConfig
+                if currentSelector != "default",
+                   let matched = merged.matchAgentConfig(selector: currentSelector),
+                   matched.id != currentSelector {
+                    if let savedModel = settings.lodyConfig.defaultModelByAgentConfig[currentSelector],
+                       settings.lodyConfig.defaultModelByAgentConfig[matched.id] == nil {
+                        settings.lodyConfig.defaultModelByAgentConfig[matched.id] = savedModel
+                    }
+                    if let savedMode = settings.lodyConfig.defaultModeByAgentConfig[currentSelector],
+                       settings.lodyConfig.defaultModeByAgentConfig[matched.id] == nil {
+                        settings.lodyConfig.defaultModeByAgentConfig[matched.id] = savedMode
+                    }
+                    settings.lodyConfig.defaultAgentConfig = matched.id
                 }
-                settings.lodyConfig.defaultAgentConfig = matched.id
             }
-        }
+        } while pendingLodyCatalogRefresh
     }
 
     // MARK: - 仓库 -> 本地目录映射与发现（ITER-012）

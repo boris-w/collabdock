@@ -373,6 +373,7 @@ public struct EnvironmentDetector: EnvironmentDetecting {
     /// 从 `lody workspace list --json` 输出中提取工作区列表（兼容前导日志行）
     public static func parseLodyWorkspacesOutput(_ output: String) -> [LodyWorkspaceOption] {
         guard let root = extractLastJSONObject(from: output),
+              (root["ok"] as? Bool) != false,
               let rawWorkspaces = root["workspaces"] as? [[String: Any]] else {
             return []
         }
@@ -391,13 +392,15 @@ public struct EnvironmentDetector: EnvironmentDetecting {
     /// 从 `lody agent-config list --json` 输出中提取 Agent Config 及其支持的真实模型、思考强度键与只读模式
     public static func parseLodyAgentConfigsOutput(_ output: String) -> LodyCatalogSnapshot? {
         guard let root = extractLastJSONObject(from: output),
+              (root["ok"] as? Bool) != false,
               let rawItems = root["items"] as? [[String: Any]] else {
             return nil
         }
         let workspaceID = root["workspaceId"] as? String
 
+        var seen = Set<String>()
         let configs: [LodyAgentConfigOption] = rawItems.compactMap { item in
-            guard let id = item["id"] as? String, !id.isEmpty else { return nil }
+            guard let id = item["id"] as? String, !id.isEmpty, seen.insert(id).inserted else { return nil }
             let name = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? id
             let agentType = item["agentType"] as? String
             let availability = (item["availability"] as? [String: Any])?["state"] as? String
@@ -487,23 +490,30 @@ public struct EnvironmentDetector: EnvironmentDetecting {
 
     /// 从 `lody project list --json` 输出中提取本地项目，并读取 `.git/config` 关联 `owner/repo`
     public static func parseLodyLocalProjectsOutput(_ output: String) -> [LodyLocalProjectOption] {
-        guard let root = extractJSONObject(from: output) else { return [] }
+        projectList(from: output) ?? []
+    }
+
+    /// nil 表示请求或解析失败，空数组表示 Lody 确认已无项目。
+    private static func projectList(from output: String) -> [LodyLocalProjectOption]? {
+        guard let root = extractJSONObject(from: output),
+              (root["ok"] as? Bool) != false else { return nil }
         var rawProjects: [[String: Any]] = []
         if let result = root["result"] as? [String: Any],
            let workspaces = result["workspaces"] as? [[String: Any]] {
             for ws in workspaces {
-                if let projects = ws["projects"] as? [[String: Any]] {
-                    rawProjects.append(contentsOf: projects)
-                }
+                guard let projects = ws["projects"] as? [[String: Any]] else { return nil }
+                rawProjects.append(contentsOf: projects)
             }
         } else if let direct = root["projects"] as? [[String: Any]] {
             rawProjects = direct
         } else if let items = root["items"] as? [[String: Any]] {
             rawProjects = items
+        } else {
+            return nil
         }
 
         var seen: Set<String> = []
-        return rawProjects.compactMap { p in
+        let projects: [LodyLocalProjectOption] = rawProjects.compactMap { p in
             let id = (p["localProjectId"] as? String) ?? (p["id"] as? String) ?? ""
             guard !id.isEmpty, !seen.contains(id) else { return nil }
             seen.insert(id)
@@ -518,15 +528,20 @@ public struct EnvironmentDetector: EnvironmentDetecting {
                 repositoryFullName: repoFullName
             )
         }
+        return !rawProjects.isEmpty && projects.isEmpty ? nil : projects
     }
 
     /// 从 `lody github list --json` 输出中提取工作区云端已绑定的 GitHub 仓库列表
     public static func parseLodyLinkedReposOutput(_ output: String) -> [String] {
-        guard let root = extractJSONObject(from: output) else { return [] }
-        let rawRepos = (root["repositories"] as? [[String: Any]])
-            ?? (root["items"] as? [[String: Any]])
-            ?? []
-        return rawRepos.compactMap { item in
+        linkedRepoList(from: output) ?? []
+    }
+
+    private static func linkedRepoList(from output: String) -> [String]? {
+        guard let root = extractJSONObject(from: output),
+              (root["ok"] as? Bool) != false,
+              let rawRepos = (root["repositories"] as? [[String: Any]]) ?? (root["items"] as? [[String: Any]])
+        else { return nil }
+        let repos: [String] = rawRepos.compactMap { item in
             if let full = item["fullName"] as? String, !full.isEmpty { return full }
             if let full = item["full_name"] as? String, !full.isEmpty { return full }
             if let owner = item["owner"] as? String, let name = item["name"] as? String {
@@ -534,6 +549,7 @@ public struct EnvironmentDetector: EnvironmentDetecting {
             }
             return nil
         }
+        return !rawRepos.isEmpty && repos.isEmpty ? nil : repos
     }
 
     /// 通过本机 `lody` 或 `npx -y lody` 实时拉取用户的 Lody 工作区、Agent Config、本地项目与云端绑定仓库
@@ -558,8 +574,9 @@ public struct EnvironmentDetector: EnvironmentDetecting {
         let env = mergedEnvironment(path: path)
         let isNPX = execPath.hasSuffix("/npx")
         let basePrefix: [String] = isNPX ? ["-y", "lody@latest"] : []
+        let requestedWorkspace = workspace?.trimmingCharacters(in: .whitespacesAndNewlines)
         let wsArg: [String] = {
-            if let ws = workspace?.trimmingCharacters(in: .whitespacesAndNewlines), !ws.isEmpty {
+            if let ws = requestedWorkspace, !ws.isEmpty {
                 return ["--workspace", ws]
             }
             return []
@@ -591,23 +608,39 @@ public struct EnvironmentDetector: EnvironmentDetecting {
         )
 
         let (agentRes, wsRes, projRes, ghRepoRes) = await (agentOut, wsOut, projOut, ghRepoOut)
-        let parsedAgents = Self.parseLodyAgentConfigsOutput(agentRes.stdout)
-        let parsedWorkspaces = Self.parseLodyWorkspacesOutput(wsRes.stdout)
-        let parsedProjects = Self.parseLodyLocalProjectsOutput(projRes.stdout)
-        let parsedLinkedRepos = Self.parseLodyLinkedReposOutput(ghRepoRes.stdout)
+        let parsedAgents = agentRes.succeeded ? Self.parseLodyAgentConfigsOutput(agentRes.stdout) : nil
+        let parsedWorkspaces = wsRes.succeeded ? Self.parseLodyWorkspacesOutput(wsRes.stdout) : []
+        let parsedProjects = projRes.succeeded ? Self.projectList(from: projRes.stdout) : nil
+        let parsedLinkedRepos = ghRepoRes.succeeded ? Self.linkedRepoList(from: ghRepoRes.stdout) : nil
 
-        if parsedAgents == nil && parsedWorkspaces.isEmpty && parsedProjects.isEmpty {
+        if parsedAgents == nil && parsedWorkspaces.isEmpty && parsedProjects == nil && parsedLinkedRepos == nil {
             return nil
         }
 
-        return LodyCatalogSnapshot(
-            workspaceID: parsedAgents?.workspaceID ?? parsedWorkspaces.first?.id,
+        let resolvedWorkspaceID: String?
+        if let parsedID = parsedAgents?.workspaceID?.trimmingCharacters(in: .whitespacesAndNewlines), !parsedID.isEmpty {
+            resolvedWorkspaceID = parsedID
+        } else if let requested = requestedWorkspace, !requested.isEmpty {
+            resolvedWorkspaceID = LodyCatalogSnapshot.resolveCanonicalWorkspaceID(
+                for: requested,
+                in: parsedWorkspaces
+            )
+        } else {
+            // 多个工作区时列表顺序不能证明默认工作区已变更。
+            resolvedWorkspaceID = parsedWorkspaces.count == 1 ? parsedWorkspaces.first?.id : nil
+        }
+
+        var snapshot = LodyCatalogSnapshot(
+            workspaceID: resolvedWorkspaceID,
             workspaces: parsedWorkspaces,
             agentConfigs: parsedAgents?.agentConfigs ?? [],
-            localProjects: parsedProjects,
-            linkedGitHubRepos: parsedLinkedRepos,
+            localProjects: parsedProjects ?? [],
+            linkedGitHubRepos: parsedLinkedRepos ?? [],
             fetchedAt: Date()
         )
+        snapshot.confirmedEmptyProjects = parsedProjects?.isEmpty == true
+        snapshot.confirmedEmptyLinkedRepos = parsedLinkedRepos?.isEmpty == true
+        return snapshot
     }
 
     /// Lody 异步会话实时状态与用量快照（通过 `lody session show <id> --json` 回拉，关联 ITER-014, ITER-015）
@@ -760,7 +793,7 @@ public struct EnvironmentDetector: EnvironmentDetecting {
         extractJSONObject(from: text)
     }
 
-    /// 兼容单行 JSON（带前导传输日志行）与多行缩进 JSON（如 `lody project list --json`）
+    /// 兼容单行 JSON（带前导传输日志行）与多行缩进 JSON（如 `lody project list --json` / 带 `{...}` 前导日志的多行响应）
     private static func extractJSONObject(from text: String) -> [String: Any]? {
         let trimmedAll = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedAll.hasPrefix("{"),
@@ -768,8 +801,44 @@ public struct EnvironmentDetector: EnvironmentDetecting {
            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
             return obj
         }
-        // 优先从后往前找完整单行 JSON
-        for rawLine in text.split(whereSeparator: \.isNewline).reversed() {
+
+        let lines = text.split(whereSeparator: \.isNewline)
+        let lastNonEmptyLine = lines.reversed()
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty })
+
+        // 若末尾是完整单行 JSON，优先直接解析
+        if let lastLine = lastNonEmptyLine,
+           lastLine.hasPrefix("{"), lastLine.hasSuffix("}"),
+           let data = lastLine.data(using: .utf8),
+           let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            return obj
+        }
+
+        // 若末尾是多行 JSON（以 `}` 结尾），尝试每个行首 `{` 到最后一个 `}` 之间的多行块（跳过含 `{...}` 的前导日志）
+        if let lastClose = text.lastIndex(of: "}") {
+            var searchStart = text.startIndex
+            var candidateStarts: [String.Index] = []
+            while searchStart < lastClose {
+                let lineEnd = text[searchStart...].firstIndex(where: \.isNewline) ?? text.endIndex
+                let line = text[searchStart..<lineEnd]
+                if let firstNonWS = line.firstIndex(where: { !$0.isWhitespace }), line[firstNonWS] == "{" {
+                    candidateStarts.append(firstNonWS)
+                }
+                if lineEnd == text.endIndex { break }
+                searchStart = text.index(after: lineEnd)
+            }
+            for start in candidateStarts where start < lastClose {
+                let slice = String(text[start...lastClose])
+                if let data = slice.data(using: .utf8),
+                   let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                    return obj
+                }
+            }
+        }
+
+        // 退回从后往前查找完整单行 JSON
+        for rawLine in lines.reversed() {
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("{"), trimmed.hasSuffix("}"),
                   let data = trimmed.data(using: .utf8),
@@ -778,7 +847,8 @@ public struct EnvironmentDetector: EnvironmentDetecting {
             }
             return obj
         }
-        // 兜底：截取首个 `{` 到最后一个 `}`（处理带前导日志的多行 JSON）
+
+        // 兜底：截取首个 `{` 到最后一个 `}`
         if let first = text.firstIndex(of: "{"), let last = text.lastIndex(of: "}"), first < last {
             let slice = String(text[first...last])
             if let data = slice.data(using: .utf8),
