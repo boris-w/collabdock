@@ -1158,6 +1158,8 @@ public struct ExecutionPlan: Codable, Hashable, Sendable {
     public var extraInstructions: String
     /// 目标 Aries Provider ID（如 `codex` / `claude` / `antigravity`，仅 `engine == .aries` 时使用）
     public var ariesProvider: String?
+    /// 目标 Aries 模型思考强度 ID（`nil` 表示跟随 Aries 默认，仅 `engine == .aries` 时使用，原样传给 `agent.config.thinkingOptionId`）
+    public var ariesEffort: String?
 
     public init(
         engine: AgentEngine = .lody,
@@ -1173,7 +1175,8 @@ public struct ExecutionPlan: Codable, Hashable, Sendable {
         continuityMode: ReviewContinuityMode = .freshSessionFull,
         previousReview: PreviousReviewContext? = nil,
         extraInstructions: String = "",
-        ariesProvider: String? = nil
+        ariesProvider: String? = nil,
+        ariesEffort: String? = nil
     ) {
         self.engine = engine
         self.model = model
@@ -1189,6 +1192,7 @@ public struct ExecutionPlan: Codable, Hashable, Sendable {
         self.previousReview = previousReview
         self.extraInstructions = extraInstructions
         self.ariesProvider = ariesProvider
+        self.ariesEffort = ariesEffort
     }
 }
 

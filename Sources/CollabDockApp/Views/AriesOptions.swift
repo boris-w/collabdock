@@ -68,6 +68,7 @@ struct AriesSettingsSection: View {
                 if !validModels.contains(where: { $0.id == coordinator.settings.ariesModel }) {
                     coordinator.settings.ariesModel = "default"
                 }
+                clearIncompatibleEffort(provider: nextProvider, model: coordinator.settings.ariesModel)
             }
         )
     }
@@ -82,8 +83,51 @@ struct AriesSettingsSection: View {
                 let current = coordinator.settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
                 return current.isEmpty ? "default" : current
             },
-            set: { coordinator.settings.ariesModel = $0 }
+            set: { nextModel in
+                coordinator.settings.ariesModel = nextModel
+                clearIncompatibleEffort(provider: selectedProviderBinding.wrappedValue, model: nextModel)
+            }
         )
+    }
+
+    private var availableThinkingOptions: [AriesThinkingOption] {
+        coordinator.ariesThinkingOptions(
+            provider: selectedProviderBinding.wrappedValue,
+            model: selectedModelBinding.wrappedValue
+        )
+    }
+
+    private var selectedEffortBinding: Binding<String> {
+        Binding(
+            get: {
+                coordinator.settings.ariesEffort?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            },
+            set: { nextEffort in
+                let trimmed = nextEffort.trimmingCharacters(in: .whitespacesAndNewlines)
+                coordinator.settings.ariesEffort = trimmed.isEmpty ? nil : trimmed
+            }
+        )
+    }
+
+    private var followDefaultEffortLabel: String {
+        if let defaultLabel = coordinator.ariesDefaultThinkingOptionLabel(
+            provider: selectedProviderBinding.wrappedValue,
+            model: selectedModelBinding.wrappedValue
+        ) {
+            return L("Follow Default (%@)", defaultLabel)
+        }
+        return L("Follow Aries Default")
+    }
+
+    private func clearIncompatibleEffort(provider: String, model: String) {
+        guard let currentEffort = coordinator.settings.ariesEffort?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !currentEffort.isEmpty else {
+            return
+        }
+        let validOptions = coordinator.ariesThinkingOptions(provider: provider, model: model)
+        if !validOptions.contains(where: { $0.id == currentEffort }) {
+            coordinator.settings.ariesEffort = nil
+        }
     }
 
     var body: some View {
@@ -174,6 +218,42 @@ struct AriesSettingsSection: View {
                 }
             }
 
+            let currentEffort = selectedEffortBinding.wrappedValue
+            let hasCurrentEffort = currentEffort.isEmpty || availableThinkingOptions.contains { $0.id == currentEffort }
+            let effortIsStale = !currentEffort.isEmpty && !coordinator.ariesProviders.isEmpty && !hasCurrentEffort
+            if !availableThinkingOptions.isEmpty || !currentEffort.isEmpty {
+                Picker(L("Default Reasoning Effort"), selection: selectedEffortBinding) {
+                    if !hasCurrentEffort {
+                        Text(
+                            coordinator.ariesProviders.isEmpty
+                                ? currentEffort
+                                : L("%@ (Unavailable)", currentEffort)
+                        ).tag(currentEffort)
+                        Divider()
+                    }
+                    Text(followDefaultEffortLabel).tag("")
+                    if !availableThinkingOptions.isEmpty {
+                        Divider()
+                        ForEach(availableThinkingOptions) { option in
+                            Text(option.label).tag(option.id)
+                        }
+                    }
+                }
+
+                if effortIsStale {
+                    HStack(spacing: 8) {
+                        Text(L("Saved effort \"%@\" is not offered by this model. Reset to Follow Default or choose a supported option.", currentEffort))
+                            .font(.caption)
+                            .foregroundStyle(CDTheme.statusAmber)
+                        Spacer()
+                        Button(L("Use Aries Default")) {
+                            coordinator.settings.ariesEffort = nil
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+
             Toggle(
                 L("Use Aries isolated worktree by default (recommended; leaves your current branch untouched)"),
                 isOn: $coordinator.settings.ariesWorktree
@@ -230,10 +310,12 @@ struct AriesMissingDirectoryBanner: View {
     }
 }
 
-/// Inline status banner shown on the confirmation card when the local Aries service or providers are unavailable.
+/// Inline status banner shown on the confirmation card when the local Aries service, provider, model, or effort is unavailable.
 struct AriesUnavailableBanner: View {
     let message: String
     let isChecking: Bool
+    var recoveryActionTitle: String? = nil
+    var onRecoveryAction: (() -> Void)? = nil
     let onOpenAries: () -> Void
     let onRetry: () -> Void
 
@@ -260,8 +342,14 @@ struct AriesUnavailableBanner: View {
 
             if !isChecking {
                 HStack(spacing: 6) {
-                    CDPillButton(title: L("Open Aries"), systemImage: "sparkles") {
-                        onOpenAries()
+                    if let recoveryActionTitle, let onRecoveryAction {
+                        CDPillButton(title: recoveryActionTitle, systemImage: "arrow.uturn.backward") {
+                            onRecoveryAction()
+                        }
+                    } else {
+                        CDPillButton(title: L("Open Aries"), systemImage: "sparkles") {
+                            onOpenAries()
+                        }
                     }
                     CDPillButton(title: L("Retry"), systemImage: "arrow.clockwise") {
                         onRetry()

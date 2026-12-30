@@ -21,6 +21,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         let rootPath: String
         let provider: String
         let model: String
+        let thinkingOptionID: String
         let useIsolatedWorktree: Bool
         let continuityMode: ReviewContinuityMode
         let prompt: String
@@ -259,6 +260,21 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             resolvedModel = requestedModel
         }
 
+        let requestedEffort = request.plan.ariesEffort?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedThinkingOptionID: String?
+        if let requestedEffort, !requestedEffort.isEmpty {
+            // Validate strictly against the target model's live thinkingOptions (or explicit isDefault model when following default).
+            // Never fall back or borrow thinking options from another model.
+            let targetModelKey = resolvedModel ?? "default"
+            let validThinkingOptions = selectedProvider.thinkingOptions(for: targetModelKey)
+            guard validThinkingOptions.contains(where: { $0.id == requestedEffort }) else {
+                throw AriesError.noProvider
+            }
+            resolvedThinkingOptionID = requestedEffort
+        } else {
+            resolvedThinkingOptionID = nil
+        }
+
         let root = request.workspace.workspaceURL.path
         let source: [String: String]
         if request.plan.useIsolatedWorktree {
@@ -286,6 +302,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             rootPath: URL(fileURLWithPath: root).standardizedFileURL.path,
             provider: selectedProvider.id.lowercased(),
             model: resolvedModel ?? "default",
+            thinkingOptionID: resolvedThinkingOptionID ?? "",
             useIsolatedWorktree: request.plan.useIsolatedWorktree,
             continuityMode: request.plan.continuityMode,
             prompt: prompt
@@ -299,6 +316,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
                 source: source,
                 provider: selectedProvider.id,
                 model: resolvedModel,
+                thinkingOptionID: resolvedThinkingOptionID,
                 initialPrompt: prompt,
                 idempotencyKey: attempt.key
             )

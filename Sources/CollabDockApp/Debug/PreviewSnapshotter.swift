@@ -129,11 +129,12 @@ public enum PreviewSnapshotter {
             to: dir.appendingPathComponent("settings-lody-engines-light.png")
         )
 
-        // 本地 Aries 审查确认卡片与设置预览（全脱敏示例）
+        // 本地 Aries 审查确认卡片与设置预览（全脱敏示例，含模型动态 Effort 档位）
         let ariesDetailCoord = AppCoordinator(previewMode: true)
         ariesDetailCoord.settings.defaultEngine = .aries
         ariesDetailCoord.settings.ariesProvider = "codex"
         ariesDetailCoord.settings.ariesModel = "gpt-5.4"
+        ariesDetailCoord.settings.ariesEffort = "ultra"
         if !isZH {
             ariesDetailCoord.settings.presets = [
                 TaskPreset(
@@ -155,11 +156,12 @@ public enum PreviewSnapshotter {
         ariesSettingsCoord.settings.defaultEngine = .aries
         ariesSettingsCoord.settings.ariesProvider = "codex"
         ariesSettingsCoord.settings.ariesModel = "gpt-5.4"
+        ariesSettingsCoord.settings.ariesEffort = "high"
         renderWindow(
             view: SettingsView(coordinator: ariesSettingsCoord, initialTab: .engines),
             scheme: .light,
             width: 684,
-            height: 600,
+            height: 620,
             language: language,
             to: dir.appendingPathComponent("settings-aries-light.png")
         )

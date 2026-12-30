@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **补齐本机 Aries 审查的模型动态思考强度（Effort）支持**：
+  - `AriesClient` 解析 `get_providers_snapshot_request` 中各模型的 `thinkingOptions`（有序 `id`/`label`）、`isDefault` 与 `defaultThinkingOptionId`；`AppSettings` 与 `ExecutionPlan` 新增可选 `ariesEffort`（旧配置平滑解码为 `nil`，不混用 Lody `ReasoningEffort` 枚举）。
+  - 派发新 Aries 会话时按目标模型（或默认模型对应明确 `isDefault` 的模型）实时目录严格校验 `ariesEffort`，原样透传为 `agent.config.thinkingOptionId`（未设置时省略以跟随 Aries 默认，且继续保持省略 `modeId`）；不支持或已消失的档位 fail-closed 阻断派发，绝不静默降档或借用其他模型选项；创建超时幂等指纹包含有效档位。
+  - 确认卡片（Aries 新会话模式）与「设置 → 审查工具 → 本机 Aries 审查」在模型下方新增紧凑「强度 / Effort」选择器（含「跟随默认」；无可用档位时隐藏；切换 Provider/模型清理不兼容项；原 Aries 会话续聊保持远端配置不覆盖，单卡修改不动全局设置；已保存档位消失时给出明确提示与一键恢复入口）。
+  - `ReviewUsageRun` 新增 `ariesEffort`，CSV 导出按 Aries 显式值输出（未覆盖时留空，不再写入 Lody 的 `effort`）并规范转义特殊字符。
+
 ### Added
 - **本机 Aries 桌面端 PR 审查支持**：
   - `CollabDockCore` 新增 `AriesClient`、`LocalAriesTransport`、`AriesProvider`、`AriesError` 与 `AriesBackend`（抽象 `ReviewBackend` 协议并保留 `ExecutionBackend` 兼容）：通过本机 loopback WebSocket v1（`127.0.0.1` + `~/.aries/service/aries.pid` 与 `local-credential`，绝不记录密钥且拒绝非 loopback 地址）读取就绪 Provider 与动态可选模型，派发及续聊 Aries 会话。

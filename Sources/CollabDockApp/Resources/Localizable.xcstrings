@@ -3045,6 +3045,40 @@
         }
       }
     },
+    "Follow Aries Default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Aries Default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随 Aries 默认"
+          }
+        }
+      }
+    },
+    "Follow Default (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Default (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随默认（%@）"
+          }
+        }
+      }
+    },
     "Follow Default Model": {
       "extractionState": "manual",
       "localizations": {
@@ -5884,6 +5918,23 @@
         }
       }
     },
+    "Saved effort \"%@\" is not offered by this model. Reset to Follow Default or choose a supported option.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved effort \"%@\" is not offered by this model. Reset to Follow Default or choose a supported option."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的强度「%@」不在当前模型支持列表中，请重置为跟随默认或选择其他档位。"
+          }
+        }
+      }
+    },
     "Scope & Noise Filtering": {
       "extractionState": "manual",
       "localizations": {
@@ -5999,6 +6050,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择本次审查使用的本地项目目录"
+          }
+        }
+      }
+    },
+    "Selected Aries effort \"%@\" is unavailable for this model. Switch to Follow Default or pick another effort.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected Aries effort \"%@\" is unavailable for this model. Switch to Follow Default or pick another effort."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选 Aries 强度「%@」不被当前模型支持，请切回跟随默认或选择其他档位。"
           }
         }
       }
@@ -6951,6 +7019,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "用量统计示例数据"
+          }
+        }
+      }
+    },
+    "Use Aries Default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Aries Default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改用 Aries 默认"
           }
         }
       }
