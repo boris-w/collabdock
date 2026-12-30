@@ -109,3 +109,59 @@ struct AriesAppTests {
         }
     }
 }
+
+extension AriesAppTests {
+    @Test("Auto-start must not substitute another provider or model when the saved choice is unavailable",
+          arguments: ["other-provider", "codex"])
+    func unavailableAriesTargetFailsClosed(provider: String) async {
+        let rpc = ReviewServiceStub()
+        // The service only has Codex ready and no selectable models.
+        let settings = AppSettings(defaultEngine: .aries, ariesProvider: provider, ariesModel: "saved-model")
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(settings),
+            detector: StaticEnvironment(), taskStore: MemoryTaskStore(), connectorFactory: FakeConnectorFactory(),
+            ariesBackend: AriesBackend(client: AriesClient(transport: rpc), runner: rpc),
+            systemIntegration: RecordingSystemIntegration())
+        let item = AppFixtures.prItem(sha: sha)
+        app.items = [item]
+        // A cold start can schedule auto-review before the asynchronous catalog returns.
+        #expect(app.defaultPlan(for: item).model == "saved-model")
+        await app.refreshAriesProviders()
+        var plan = app.defaultPlan(for: item)
+        #expect(plan.ariesProvider == provider)
+        #expect(plan.model == "saved-model")
+        plan.targetDirectoryOverride = "/Users/dev/code/backend"
+        await app.confirmAndRun(itemID: item.id, plan: plan, autoStarted: true)?.value
+        #expect(app.items.first?.status == .failed)
+        #expect(app.items.first?.sessionHandle == nil)
+        #expect(await !rpc.calls.contains("workspace.create.request"))
+        #expect(app.usageRuns.isEmpty)
+    }
+
+    @Test("Notification Stop must survive a reload and detach the canceled Aries session",
+          arguments: [RemoteSessionStatus.running, .waitingPermission])
+    func ariesStopSurvivesReload(state: RemoteSessionStatus) async {
+        let system = RecordingSystemIntegration()
+        let rpc = ReviewServiceStub()
+        var item = AppFixtures.prItem(sha: sha, status: .draftReady)
+        item.wasAutoStarted = true
+        item.remoteSessionStatus = state
+        item.sessionID = "review-1"
+        item.sessionHandle = AgentSessionHandle(engine: .aries, sessionID: "review-1",
+            workspacePath: "/Users/dev/code/isolated", launchMode: .nativeBackgroundSession)
+        let store = MemoryTaskStore(items: [item])
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(),
+            detector: StaticEnvironment(), taskStore: store, connectorFactory: FakeConnectorFactory(),
+            ariesBackend: AriesBackend(client: AriesClient(transport: rpc), runner: rpc),
+            systemIntegration: system)
+        await app.loadPersistedItems()
+        system.onNotificationAction?(item.id, .stop)
+        #expect(await eventually { await rpc.calls.contains("cancel_agent_request") })
+        #expect(app.items.first?.status == .pendingConfirmation)
+        #expect(await eventually { await store.items[item.id]?.status == .pendingConfirmation })
+        await app.loadPersistedItems()
+        #expect(app.items.first?.status == .pendingConfirmation)
+        #expect(app.items.first?.remoteSessionStatus == nil)
+        #expect(app.items.first?.sessionID == nil)
+        #expect(app.items.first?.sessionHandle == nil)
+    }
+}

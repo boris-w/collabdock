@@ -189,3 +189,83 @@ struct AriesBackendTests {
         #expect(await rpc.messages.count == 1)
     }
 }
+
+extension AriesClientTests {
+    @Test("An idle parent can be waiting for other work, canceled, or actually complete")
+    func ariesExecutionPhase() async throws {
+        let rpc = FakeAries(
+            #"{"agent":{"id":"demo","status":"idle","execution":{"phase":"waiting"},"waitingOnWorkers":1}}"#,
+            #"{"agent":{"id":"demo","status":"idle","execution":{"phase":"canceled"}}}"#,
+            #"{"agent":{"id":"demo","status":"idle","execution":{"phase":"completed"}}}"#
+        )
+        let client = AriesClient(transport: rpc)
+        let waiting = try await client.snapshot("demo")
+        #expect(!waiting.isSettledIdle)
+        #expect(!waiting.isError)
+        #expect(waiting.statusType != "waiting", "Waiting for workers is not a permission request")
+        let canceled = try await client.snapshot("demo")
+        #expect(!canceled.isSettledIdle)
+        #expect(try await client.snapshot("demo").isSettledIdle)
+    }
+}
+
+extension AriesBackendTests {
+    @Test("Do not resume an Aries worktree when its HEAD cannot be checked or a child is still working",
+          arguments: [
+              #"{"agent":{"id":"agent-1","status":"idle"}}"#,
+              #"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"idle","execution":{"phase":"waiting"},"waitingOnWorkers":1}}"#
+          ])
+    func ariesUnverifiedContinuation(reply: String) async {
+        let previous = PreviousReviewContext(previousItemID: "before", reviewedHeadSHA: sha, reviewedAt: Date(),
+                                             engine: .aries, sessionID: "agent-1")
+        let rpc = FakeAries(reply, #"{"agentId":"agent-1"}"#)
+        let runner = git(sha)
+        runner.on("git", ["-C", "/tmp/isolated", "rev-parse", "--verify", "HEAD^{commit}"], stdout: sha)
+        await #expect(throws: AriesError.self) {
+            try await service(rpc, runner).execute(request(previous: previous))
+        }
+        #expect(await rpc.messages.count == 1, "No follow-up should be sent")
+    }
+
+    @Test("An empty selectable catalog does not validate a previously pinned model")
+    func ariesExplicitModelDisappeared() async {
+        let rpc = FakeAries(#"{"entries":[{"provider":"codex","status":"ready","models":[]}]}"#, created)
+        await #expect(throws: AriesError.noProvider) {
+            try await service(rpc, git(sha)).execute(request())
+        }
+        #expect(await rpc.messages.count == 1)
+    }
+
+    @Test("An explicit Aries request must never start a Lody session")
+    func ariesCannotFallBackToLody() async {
+        let lody = FakeBackend()
+        let executor = ReviewExecutionService(backend: lody, store: InMemoryTaskStore())
+        await #expect(throws: (any Error).self) { try await executor.execute(request()) }
+        #expect(lody.prepareRequests.isEmpty)
+        #expect(lody.executeRequests.isEmpty)
+    }
+
+    @Test("Git failure details shown in alerts and saved to disk exclude remote user info")
+    func ariesFetchErrorPrivacy() async {
+        let runner = FakeProcessRunner()
+        runner.on("git", ["-C", root, "fetch", "--no-tags", "--no-write-fetch-head", "origin",
+                         "+refs/pull/1/head:refs/collabdock/pr-1", "+refs/heads/main:refs/remotes/origin/main"],
+                  stderr: "fatal: unable to access 'https://alice:example-only@example.invalid/acme/backend.git': Could not resolve host",
+                  exitCode: 1)
+        let store = InMemoryTaskStore()
+        let rpc = FakeAries()
+        let backend = AriesBackend(client: AriesClient(transport: rpc), runner: runner)
+        let executor = ReviewExecutionService(backend: backend, store: store)
+        let input = request()
+        do {
+            _ = try await executor.execute(input)
+            Issue.record("Expected a DNS diagnostic")
+        } catch {
+            #expect(error.localizedDescription.contains("DNS"))
+            #expect(!error.localizedDescription.contains("example-only"))
+        }
+        let saved = await store.items[input.item.id]
+        #expect(saved?.status == .failed)
+        #expect(saved?.errorMessage?.contains("example-only") == false)
+    }
+}
