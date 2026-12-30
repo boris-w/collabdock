@@ -37,6 +37,7 @@ struct AutoStartAppSpecTests {
                 taskStore: store,
                 connectorFactory: connectors,
                 backendFactory: QueueBackendFactory([backend]),
+                ariesBackend: .offlineForTesting,
                 systemIntegration: system,
                 clock: FixedClock()
             )

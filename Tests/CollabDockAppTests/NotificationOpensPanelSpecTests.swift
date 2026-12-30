@@ -24,6 +24,7 @@ struct NotificationOpensPanelSpecTests {
                 taskStore: MemoryTaskStore(),
                 connectorFactory: FakeConnectorFactory(),
                 backendFactory: QueueBackendFactory([ScriptedBackend()]),
+                ariesBackend: .offlineForTesting,
                 systemIntegration: system,
                 clock: FixedClock()
             )

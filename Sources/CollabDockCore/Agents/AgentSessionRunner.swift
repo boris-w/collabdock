@@ -284,6 +284,9 @@ public struct AgentSessionRunner: Sendable {
         ] {
             sanitizedEnv.removeValue(forKey: key)
         }
+        for key in Array(sanitizedEnv.keys) where key.hasPrefix("ARIES_") {
+            sanitizedEnv.removeValue(forKey: key)
+        }
         return sanitizedEnv
     }
 

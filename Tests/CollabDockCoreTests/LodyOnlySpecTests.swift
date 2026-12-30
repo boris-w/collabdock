@@ -2,19 +2,20 @@ import Foundation
 import Testing
 @testable import CollabDockCore
 
-/// SPEC（实现前为红）：执行只走 Lody。
+/// SPEC（实现前为红）：仅允许通过 Lody 或 Aries 编排审查。
 ///
 /// 直连 Claude / Codex / agy 已移除（连同托管 JSON 运行、双模型会诊、CollabDock 自己写 GitHub 草稿 / 本地报告、审查语言）。
 /// 引擎枚举保留旧值只为读得出历史数据：旧的任务、用量记录、上一轮审查上下文都要能正常加载，但永远不会再被提供或执行。
-@Suite("SPEC — Lody is the only execution path")
+@Suite("SPEC — only managed review tools are selectable")
 struct LodyOnlySpecTests {
 
     // MARK: offered engines
 
-    @Test("Only Lody is offered as an engine, and Lody is the only backend kind")
-    func onlyLodyIsSelectable() {
-        #expect(AgentEngine.selectableEngines == [.lody])
-        #expect(ExecutionBackendKind.allCases == [.lody])
+    @Test("Only Lody and Aries are selectable, with matching backends")
+    func onlyOrchestratorsAreSelectable() {
+        #expect(AgentEngine.selectableEngines == [.lody, .aries])
+        #expect(ExecutionBackendKind.allCases == [.lody, .aries])
+        #expect(AriesBackend().kind == .aries)
         #expect(LodyBackend().kind == .lody)
     }
 

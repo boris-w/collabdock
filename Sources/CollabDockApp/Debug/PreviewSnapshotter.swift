@@ -124,9 +124,44 @@ public enum PreviewSnapshotter {
             view: SettingsView(coordinator: settingsCoord, initialTab: .engines),
             scheme: .light,
             width: 684,
-            height: 560,
+            height: 600,
             language: language,
             to: dir.appendingPathComponent("settings-lody-engines-light.png")
+        )
+
+        // 本地 Aries 审查确认卡片与设置预览（全脱敏示例）
+        let ariesDetailCoord = AppCoordinator(previewMode: true)
+        ariesDetailCoord.settings.defaultEngine = .aries
+        ariesDetailCoord.settings.ariesProvider = "codex"
+        ariesDetailCoord.settings.ariesModel = "gpt-5.4"
+        if !isZH {
+            ariesDetailCoord.settings.presets = [
+                TaskPreset(
+                    id: "code-review-general",
+                    name: "Review this PR",
+                    category: .codeReview
+                )
+            ]
+        }
+        render(
+            view: MenuBarContentView(coordinator: ariesDetailCoord, initialDetailItemID: "demo-gh-482"),
+            scheme: .light,
+            height: CDTheme.detailHeight,
+            language: language,
+            to: dir.appendingPathComponent("detail-aries-light.png")
+        )
+
+        let ariesSettingsCoord = AppCoordinator(previewMode: true)
+        ariesSettingsCoord.settings.defaultEngine = .aries
+        ariesSettingsCoord.settings.ariesProvider = "codex"
+        ariesSettingsCoord.settings.ariesModel = "gpt-5.4"
+        renderWindow(
+            view: SettingsView(coordinator: ariesSettingsCoord, initialTab: .engines),
+            scheme: .light,
+            width: 684,
+            height: 600,
+            language: language,
+            to: dir.appendingPathComponent("settings-aries-light.png")
         )
 
         renderWindow(

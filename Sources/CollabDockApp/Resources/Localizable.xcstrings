@@ -36,6 +36,23 @@
         }
       }
     },
+    "%1$@ · Aries (%2$@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · Aries (%2$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · Aries (%2$@)"
+          }
+        }
+      }
+    },
     "%1$@ · Lody (%2$@)": {
       "extractionState": "manual",
       "localizations": {
@@ -138,6 +155,40 @@
         }
       }
     },
+    "%@ (Not signed in)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Not signed in)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（未登录）"
+          }
+        }
+      }
+    },
+    "%@ (Unavailable)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Unavailable)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（不可用）"
+          }
+        }
+      }
+    },
     "%@ approved": {
       "extractionState": "manual",
       "localizations": {
@@ -189,6 +240,40 @@
         }
       }
     },
+    "%@ is waiting for permission in Aries. Click \"Open Aries\" to respond.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is waiting for permission in Aries. Click \"Open Aries\" to respond."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 在 Aries 中等待授权，点击「打开 Aries」处理。"
+          }
+        }
+      }
+    },
+    "%@ is waiting for permission. Click \"Open Lody\" to respond.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is waiting for permission. Click \"Open Lody\" to respond."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在等待授权，点击「打开 Lody」处理。"
+          }
+        }
+      }
+    },
     "%@ requested changes": {
       "extractionState": "manual",
       "localizations": {
@@ -219,6 +304,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 正在后台审查中 · 已用上下文 %@"
+          }
+        }
+      }
+    },
+    "%@ reviewing in background. Click \"Open Aries\" to view live progress.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ reviewing in background. Click \"Open Aries\" to view live progress."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 正在后台审查，点击「打开 Aries」查看实时进度。"
           }
         }
       }
@@ -423,6 +525,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "含 %lld 次复审"
+          }
+        }
+      }
+    },
+    "%lld ready providers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ready providers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个就绪 Provider"
+          }
+        }
+      }
+    },
+    "%lld ready providers available": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ready providers available"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已有 %lld 个就绪 Provider 可用"
           }
         }
       }
@@ -797,6 +933,142 @@
           "stringUnit": {
             "state": "translated",
             "value": "已归档"
+          }
+        }
+      }
+    },
+    "Aries Unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries Unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 不可用"
+          }
+        }
+      }
+    },
+    "Aries background session encountered an error. Click \"Open Aries\" to inspect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries background session encountered an error. Click \"Open Aries\" to inspect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 后台会话执行异常，请点击「打开 Aries」查看详情。"
+          }
+        }
+      }
+    },
+    "Aries checks out the verified PR commit in its own isolated worktree and manages cleanup when sessions are archived. CollabDock never bypasses Aries permission prompts; sessions requiring approval show Needs Permission.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries checks out the verified PR commit in its own isolated worktree and manages cleanup when sessions are archived. CollabDock never bypasses Aries permission prompts; sessions requiring approval show Needs Permission."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 会在自有隔离 Worktree 中检出经校验的 PR 提交，并在会话归档后按 Aries 设置自动清理。CollabDock 绝不绕过 Aries 权限确认；需要授权的会话会显示「等待授权」。"
+          }
+        }
+      }
+    },
+    "Aries isolated worktree (default, keeps your branch untouched)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries isolated worktree (default, keeps your branch untouched)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 隔离 Worktree（默认，不改动当前分支）"
+          }
+        }
+      }
+    },
+    "Aries requires a local Git checkout for %@. Choose a folder below or bind it in Settings → Workspace.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries requires a local Git checkout for %@. Choose a folder below or bind it in Settings → Workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Aries 审查 %@ 需要本地 Git 仓库目录。可在下方直接选择目录，或在「设置 → 工作区」中绑定映射。"
+          }
+        }
+      }
+    },
+    "Aries requires a local Git checkout for this PR. Choose a folder below or bind it in Settings → Workspace.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries requires a local Git checkout for this PR. Choose a folder below or bind it in Settings → Workspace."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Aries 审查此 PR 需要本地 Git 仓库目录。可在下方直接选择目录，或在「设置 → 工作区」中绑定映射。"
+          }
+        }
+      }
+    },
+    "Aries review session was canceled. Click \"Open Aries\" to inspect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries review session was canceled. Click \"Open Aries\" to inspect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 审查会话已取消，请点击「打开 Aries」查看详情。"
+          }
+        }
+      }
+    },
+    "Aries service unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries service unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 服务不可用"
           }
         }
       }
@@ -1243,6 +1515,40 @@
         }
       }
     },
+    "Checking Aries...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Aries..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查 Aries..."
+          }
+        }
+      }
+    },
+    "Checking local Aries service...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking local Aries service..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查本机 Aries 服务..."
+          }
+        }
+      }
+    },
     "Checking local GitHub authentication status...": {
       "extractionState": "manual",
       "localizations": {
@@ -1260,6 +1566,23 @@
         }
       }
     },
+    "Checking...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查中..."
+          }
+        }
+      }
+    },
     "Choose Another Folder...": {
       "extractionState": "manual",
       "localizations": {
@@ -1273,6 +1596,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择其他本地目录..."
+          }
+        }
+      }
+    },
+    "Choose Folder...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Folder..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择本地目录..."
           }
         }
       }
@@ -1549,6 +1889,23 @@
         }
       }
     },
+    "CollabDock's only GitHub write action: adds 👀 to the triggering comment or PR once a review session starts so the author knows it is being looked at. Turn off for read-only GitHub access.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CollabDock's only GitHub write action: adds 👀 to the triggering comment or PR once a review session starts so the author knows it is being looked at. Turn off for read-only GitHub access."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CollabDock 唯一的 GitHub 写操作：审查会话启动后在触发评论或 PR 上添加 👀，方便作者知道有人在看。关闭后全程只读访问 GitHub。"
+          }
+        }
+      }
+    },
     "Commented": {
       "extractionState": "manual",
       "localizations": {
@@ -1566,6 +1923,40 @@
         }
       }
     },
+    "Connected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接"
+          }
+        }
+      }
+    },
+    "Connected to local Aries": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected to local Aries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接本机 Aries"
+          }
+        }
+      }
+    },
     "Context %@": {
       "extractionState": "manual",
       "localizations": {
@@ -1579,6 +1970,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "上下文 %@"
+          }
+        }
+      }
+    },
+    "Continue Aries Session": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue Aries Session"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续聊原 Aries 会话"
           }
         }
       }
@@ -1906,6 +2314,23 @@
         }
       }
     },
+    "Default Provider": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Provider"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认 Provider"
+          }
+        }
+      }
+    },
     "Default Reasoning Effort": {
       "extractionState": "manual",
       "localizations": {
@@ -1919,6 +2344,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "默认思考强度"
+          }
+        }
+      }
+    },
+    "Default Review Tool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Review Tool"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认审查工具"
+          }
+        }
+      }
+    },
+    "Default Tool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Tool"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认工具"
           }
         }
       }
@@ -2178,6 +2637,23 @@
         }
       }
     },
+    "Dispatching review session...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispatching review session..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在派发审查会话..."
+          }
+        }
+      }
+    },
     "Done": {
       "extractionState": "manual",
       "localizations": {
@@ -2382,6 +2858,23 @@
         }
       }
     },
+    "Existing Aries · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing Aries · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Aries 会话 · %@"
+          }
+        }
+      }
+    },
     "Existing Lody · %1$@ · %2$@": {
       "extractionState": "manual",
       "localizations": {
@@ -2446,6 +2939,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "执行失败"
+          }
+        }
+      }
+    },
+    "Failed to cancel Aries session: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to cancel Aries session: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中止 Aries 会话失败：%@"
           }
         }
       }
@@ -2531,6 +3041,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "跟随 Agent 默认"
+          }
+        }
+      }
+    },
+    "Follow Default Model": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Default Model"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随默认模型"
           }
         }
       }
@@ -3062,6 +3589,23 @@
         }
       }
     },
+    "Leave blank to use the built-in default for the current UI language. Only the rendered template (plus any extra note) is sent to the selected review tool.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave blank to use the built-in default for the current UI language. Only the rendered template (plus any extra note) is sent to the selected review tool."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留空则自动使用当前界面语言的内置默认模板。仅发送渲染后的模板（及可选补充指令）给所选审查工具。"
+          }
+        }
+      }
+    },
     "Leave empty to detect from gh auth": {
       "extractionState": "manual",
       "localizations": {
@@ -3198,6 +3742,40 @@
         }
       }
     },
+    "Local Aries Review": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Aries Review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 Aries 审查"
+          }
+        }
+      }
+    },
+    "Local Aries service (127.0.0.1)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Aries service (127.0.0.1)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 Aries 服务（127.0.0.1）"
+          }
+        }
+      }
+    },
     "Local CLI Detection": {
       "extractionState": "manual",
       "localizations": {
@@ -3211,6 +3789,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "本机 CLI 实时探测"
+          }
+        }
+      }
+    },
+    "Local Tools Detection": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Tools Detection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机工具检测"
           }
         }
       }
@@ -3313,6 +3908,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lody Agent"
+          }
+        }
+      }
+    },
+    "Lody Defaults": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lody Defaults"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lody 默认偏好"
           }
         }
       }
@@ -3555,6 +4167,23 @@
         }
       }
     },
+    "Message to send to Aries": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Message to send to Aries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将发送给 Aries 的消息"
+          }
+        }
+      }
+    },
     "Message to send to Lody": {
       "extractionState": "manual",
       "localizations": {
@@ -3708,6 +4337,23 @@
         }
       }
     },
+    "Needs Permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs Permission"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待授权"
+          }
+        }
+      }
+    },
     "New": {
       "extractionState": "manual",
       "localizations": {
@@ -3721,6 +4367,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "新"
+          }
+        }
+      }
+    },
+    "New PR cards and auto-start reviews use this tool by default. Switching tools on a single PR card does not change your global default.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New PR cards and auto-start reviews use this tool by default. Switching tools on a single PR card does not change your global default."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新收到的 PR 卡片与自动开始审查默认使用此工具；在单张 PR 卡片上临时切换不会改动全局默认设置。"
           }
         }
       }
@@ -3810,6 +4473,23 @@
         }
       }
     },
+    "No ready providers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No ready providers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无就绪 Provider"
+          }
+        }
+      }
+    },
     "No review usage in the selected range": {
       "extractionState": "manual",
       "localizations": {
@@ -3857,6 +4537,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有人 review"
+          }
+        }
+      }
+    },
+    "Not bound": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not bound"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未绑定本地目录"
+          }
+        }
+      }
+    },
+    "Not connected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not connected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接"
           }
         }
       }
@@ -3980,6 +4694,40 @@
         }
       }
     },
+    "Open Aries": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Aries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Aries"
+          }
+        }
+      }
+    },
+    "Open Aries session": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Aries session"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Aries 会话"
+          }
+        }
+      }
+    },
     "Open Lody": {
       "extractionState": "manual",
       "localizations": {
@@ -4027,6 +4775,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "去审阅"
+          }
+        }
+      }
+    },
+    "Open Session": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Session"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开会话"
           }
         }
       }
@@ -4456,6 +5221,23 @@
         }
       }
     },
+    "Provider": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider"
+          }
+        }
+      }
+    },
     "Quit": {
       "extractionState": "manual",
       "localizations": {
@@ -4537,6 +5319,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近审查明细（最新 20 条）"
+          }
+        }
+      }
+    },
+    "Refresh Aries": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Aries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新 Aries"
           }
         }
       }
@@ -4813,6 +5612,40 @@
         }
       }
     },
+    "Review Tool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Tool"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "审查工具"
+          }
+        }
+      }
+    },
+    "Review Tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review Tools"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "审查工具"
+          }
+        }
+      }
+    },
     "Review Usage": {
       "extractionState": "manual",
       "localizations": {
@@ -4983,6 +5816,23 @@
         }
       }
     },
+    "Run PR reviews via Lody or Aries to track context usage, models, and estimated API cost.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run PR reviews via Lody or Aries to track context usage, models, and estimated API cost."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 Lody 或 Aries 执行 PR 审查后，这里会记录上下文用量、模型分布与参考 API 费用。"
+          }
+        }
+      }
+    },
     "Run PR reviews via Lody to track context usage, models, and estimated API cost.": {
       "extractionState": "manual",
       "localizations": {
@@ -5102,6 +5952,23 @@
         }
       }
     },
+    "Select a local folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a local folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先选择本地目录"
+          }
+        }
+      }
+    },
     "Select a specific Lody Agent (e.g. Antigravity / Claude Code / Codex) to view and choose from all models it provides.": {
       "extractionState": "manual",
       "localizations": {
@@ -5166,6 +6033,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "会话标题前缀"
+          }
+        }
+      }
+    },
+    "Session context": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session context"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话上下文"
+          }
+        }
+      }
+    },
+    "Session context total": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session context total"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话上下文总量"
           }
         }
       }
@@ -5425,6 +6326,23 @@
         }
       }
     },
+    "Sync Usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync Usage"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步用量"
+          }
+        }
+      }
+    },
     "Sync collaboration sources now": {
       "extractionState": "manual",
       "localizations": {
@@ -5455,6 +6373,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "回补已完成 Lody 会话的上下文用量"
+          }
+        }
+      }
+    },
+    "Sync context usage from completed review sessions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync context usage from completed review sessions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从已完成的审查会话同步上下文用量"
           }
         }
       }
@@ -5935,6 +6870,23 @@
         }
       }
     },
+    "Unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用"
+          }
+        }
+      }
+    },
     "Unbound (will auto shallow clone)": {
       "extractionState": "manual",
       "localizations": {
@@ -5999,6 +6951,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "用量统计示例数据"
+          }
+        }
+      }
+    },
+    "Use Aries isolated worktree by default (recommended; leaves your current branch untouched)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Aries isolated worktree by default (recommended; leaves your current branch untouched)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认使用 Aries 隔离 Worktree（推荐，不改动当前分支）"
           }
         }
       }
@@ -6118,6 +7087,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "建议"
+          }
+        }
+      }
+    },
+    "When enabled, matching GitHub PR requests are dispatched automatically using your default review tool and settings. You can pause anytime from the menu bar.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, matching GitHub PR requests are dispatched automatically using your default review tool and settings. You can pause anytime from the menu bar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，符合条件的 GitHub PR 请求会按你的默认审查工具与偏好自动派发；可随时在菜单栏一键暂停。"
           }
         }
       }
@@ -6258,6 +7244,23 @@
         }
       }
     },
+    "[Demo] Dispatching to Aries (%@)...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Demo] Dispatching to Aries (%@)..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[演示] 正在派发至本机 Aries（%@）..."
+          }
+        }
+      }
+    },
     "[Demo] Dispatching to Lody (%@)...": {
       "extractionState": "manual",
       "localizations": {
@@ -6288,6 +7291,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "[演示] 真实 GitHub PR 将派发 Lody 后台会话（%@），并持续追踪执行进度与上下文用量。"
+          }
+        }
+      }
+    },
+    "[Demo] Real GitHub PRs will dispatch a local Aries review session (%@) and track its progress and usage.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Demo] Real GitHub PRs will dispatch a local Aries review session (%@) and track its progress and usage."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[演示] 真实 GitHub PR 将派发至本机 Aries 会话（%@）并实时追踪进度与用量。"
           }
         }
       }

@@ -390,6 +390,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var defaultEngine: AgentEngine
     public var defaultEffort: ReasoningEffort
     public var lodyConfig: LodyConfig
+    /// 本地 Aries 审查默认 Provider ID（默认 `codex`）
+    public var ariesProvider: String
+    /// 本地 Aries 审查默认模型 ID（`"default"` 表示跟随 Aries 默认模型）
+    public var ariesModel: String
+    /// 本地 Aries 审查是否默认使用 Aries 原生隔离 Worktree（默认 true，不改动用户当前分支）
+    public var ariesWorktree: Bool
     public var customExecutablePaths: [String: String]
     public var workspaceSearchRoots: [String]
     /// 手动指定的 `owner/repo`（小写）-> 本地目录路径映射，优先级高于自动扫描与 Lody 本地项目默认顺序（关联 ITER-012）
@@ -419,6 +425,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         defaultEngine: AgentEngine = .lody,
         defaultEffort: ReasoningEffort = .high,
         lodyConfig: LodyConfig = LodyConfig(),
+        ariesProvider: String = "codex",
+        ariesModel: String = "default",
+        ariesWorktree: Bool = true,
         customExecutablePaths: [String: String] = [:],
         workspaceSearchRoots: [String] = ["~/work", "~/projects"],
         repositoryDirectoryOverrides: [String: String] = [:],
@@ -436,9 +445,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.notificationsEnabled = notificationsEnabled
         self.connectors = connectors
         self.globalTriggerRules = globalTriggerRules
-        self.defaultEngine = .lody
+        self.defaultEngine = (defaultEngine == .aries) ? .aries : .lody
         self.defaultEffort = defaultEffort
         self.lodyConfig = lodyConfig
+        self.ariesProvider = ariesProvider
+        self.ariesModel = ariesModel
+        self.ariesWorktree = ariesWorktree
         self.customExecutablePaths = customExecutablePaths
         self.workspaceSearchRoots = workspaceSearchRoots
         self.repositoryDirectoryOverrides = repositoryDirectoryOverrides
@@ -455,7 +467,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case pollIntervalSeconds, launchAtLogin, notificationsEnabled, connectors
         case globalTriggerRules, defaultEngine, defaultEffort
-        case lodyConfig
+        case lodyConfig, ariesProvider, ariesModel, ariesWorktree
         case customExecutablePaths, workspaceSearchRoots, repositoryDirectoryOverrides
         case usageCurrency, developerModeEnabled, autoCompleteApprovedOrClosedPRs
         case autoStart, markReviewStartWithReaction, myPRs
@@ -476,7 +488,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.notificationsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled)) ?? fallback.notificationsEnabled
         self.connectors = (try? c.decodeIfPresent([ConnectorConfig].self, forKey: .connectors)) ?? fallback.connectors
         self.globalTriggerRules = (try? c.decodeIfPresent(TriggerRules.self, forKey: .globalTriggerRules)) ?? fallback.globalTriggerRules
-        self.defaultEngine = .lody
+        let decodedEngine = (try? c.decodeIfPresent(AgentEngine.self, forKey: .defaultEngine)) ?? fallback.defaultEngine
+        self.defaultEngine = (decodedEngine == .aries) ? .aries : .lody
 
         var decodedLody = (try? c.decodeIfPresent(LodyConfig.self, forKey: .lodyConfig)) ?? fallback.lodyConfig
         // 平滑迁移旧版把 Lody Agent Config 存在 defaultModels["lody"] 的配置
@@ -499,6 +512,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
 
         self.defaultEffort = (try? c.decodeIfPresent(ReasoningEffort.self, forKey: .defaultEffort)) ?? fallback.defaultEffort
         self.lodyConfig = decodedLody
+        let decodedAriesProvider = (try? c.decodeIfPresent(String.self, forKey: .ariesProvider))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.ariesProvider = (decodedAriesProvider?.isEmpty == false) ? decodedAriesProvider! : fallback.ariesProvider
+        let decodedAriesModel = (try? c.decodeIfPresent(String.self, forKey: .ariesModel))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.ariesModel = (decodedAriesModel?.isEmpty == false) ? decodedAriesModel! : fallback.ariesModel
+        self.ariesWorktree = (try? c.decodeIfPresent(Bool.self, forKey: .ariesWorktree)) ?? fallback.ariesWorktree
         self.customExecutablePaths = (try? c.decodeIfPresent([String: String].self, forKey: .customExecutablePaths)) ?? fallback.customExecutablePaths
         self.workspaceSearchRoots = (try? c.decodeIfPresent([String].self, forKey: .workspaceSearchRoots)) ?? fallback.workspaceSearchRoots
         self.repositoryDirectoryOverrides = (try? c.decodeIfPresent([String: String].self, forKey: .repositoryDirectoryOverrides)) ?? fallback.repositoryDirectoryOverrides

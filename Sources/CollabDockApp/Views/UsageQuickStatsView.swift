@@ -74,7 +74,7 @@ struct UsageQuickStatsView: View {
 
             CDHoverIconButton(
                 systemImage: coordinator.isSyncingLodyUsage ? "hourglass" : "arrow.clockwise",
-                helpText: L("Sync context usage from completed Lody sessions")
+                helpText: L("Sync context usage from completed review sessions")
             ) {
                 Task { await coordinator.syncPendingLodyUsage() }
             }
@@ -162,7 +162,7 @@ struct UsageQuickStatsView: View {
             return L("Cache %.0f%%", hit * 100)
         }
         if report.contextWindowTokensTotal > 0 && report.exactTokensTotal == 0 {
-            return L("Lody context")
+            return L("Session context")
         }
         if report.pendingSyncLodyCount > 0 {
             return L("%lld pending", report.pendingSyncLodyCount)

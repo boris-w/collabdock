@@ -185,6 +185,13 @@ public struct ReviewUsageRun: Identifiable, Codable, Hashable, Sendable {
             let cleanModel = (model.isEmpty || model == "default") ? (lodyAgentName ?? CoreL10n.string("Workspace Default")) : model
             return "Lody · \(cleanModel)"
         }
+        if engine == .aries {
+            let cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleanModel.isEmpty || cleanModel == "default" {
+                return "Aries"
+            }
+            return "Aries · \(cleanModel)"
+        }
         return model.isEmpty ? engine.displayName : model
     }
 }
@@ -279,7 +286,7 @@ public enum UsageCostEstimator {
             return ModelRate(inputPerMillion: 3.0, outputPerMillion: 15.0, cacheReadPerMillion: 0.3)
         case .codex:
             return ModelRate(inputPerMillion: 2.5, outputPerMillion: 10.0, cacheReadPerMillion: 0.25)
-        case .antigravity, .lody:
+        case .antigravity, .lody, .aries:
             return ModelRate(inputPerMillion: 2.5, outputPerMillion: 15.0, cacheReadPerMillion: 0.25)
         }
     }
@@ -412,7 +419,7 @@ public enum UsageAggregator {
             case .contextWindow:
                 contextTokens += run.usage.totalTokens
             case .pendingSync:
-                if run.engine == .lody && run.sessionID != nil {
+                if (run.engine == .lody || run.engine == .aries) && run.sessionID != nil {
                     pendingLody += 1
                 }
             }

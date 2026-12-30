@@ -23,6 +23,18 @@ final class InMemorySettingsStore: SettingsStoring, @unchecked Sendable {
     func saveLodyCatalogCache(_ snapshot: LodyCatalogSnapshot) {}
 }
 
+/// Environment refresh may probe Aries, even in a test that only runs a Lody review.
+/// Never let those tests use the developer's local service or its credentials.
+private struct OfflineAriesTransport: AriesTransport {
+    func request(_ body: Data) async throws -> Data { throw AriesError.unavailable }
+}
+
+extension AriesBackend {
+    static var offlineForTesting: AriesBackend {
+        AriesBackend(client: AriesClient(transport: OfflineAriesTransport()))
+    }
+}
+
 struct StaticEnvironment: EnvironmentDetecting {
     var snapshot = EnvironmentSnapshot(
         resolvedPATH: "/usr/bin:/bin",

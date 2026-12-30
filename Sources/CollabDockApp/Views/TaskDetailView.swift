@@ -28,6 +28,58 @@ struct TaskDetailView: View {
         self._showPromptPreview = State(initialValue: initialShowPromptPreview)
     }
 
+    private var isGitHubPR: Bool {
+        if item.platform == .github, case .codeChange = item.payload {
+            return true
+        }
+        return false
+    }
+
+    private var isAries: Bool {
+        plan.engine == .aries
+    }
+
+    private var ariesProviderID: String {
+        coordinator.resolvedAriesProviderID(plan.ariesProvider ?? coordinator.settings.ariesProvider)
+    }
+
+    private var ariesModels: [ModelOption] {
+        coordinator.modelsForAries(provider: ariesProviderID)
+    }
+
+    private var selectedAriesModelOption: ModelOption {
+        ariesModels.first(where: { $0.id == plan.model })
+            ?? ModelOption(id: plan.model, displayName: plan.model)
+    }
+
+    private var ariesNeedsLocalFolder: Bool {
+        isAries && !isContinuingExistingAriesSession && resolvedDirectory.path == nil
+    }
+
+    private var ariesServiceUnavailable: Bool {
+        guard isAries, !isContinuingExistingAriesSession, !coordinator.isCheckingAries else {
+            return false
+        }
+        if coordinator.ariesProviders.isEmpty || coordinator.ariesError != nil {
+            return true
+        }
+        return !coordinator.isAriesSelectionAvailable(provider: ariesProviderID, model: plan.model)
+    }
+
+    private var ariesUnavailableMessage: String {
+        if let err = coordinator.ariesError, !err.isEmpty {
+            return err
+        }
+        if coordinator.ariesProviders.isEmpty {
+            return AriesError.unavailable.localizedDescription
+        }
+        return AriesError.noProvider.localizedDescription
+    }
+
+    private var isPrimaryCTADisabled: Bool {
+        ariesNeedsLocalFolder || ariesServiceUnavailable || (isAries && !isContinuingExistingAriesSession && coordinator.isCheckingAries)
+    }
+
     private var effectiveLodyAgentConfig: String {
         if isContinuingExistingLodySession {
             return plan.lodyAgentConfig ?? "default"
@@ -79,7 +131,8 @@ struct TaskDetailView: View {
     }
 
     private var compactModelLabel: String {
-        selectedModelOption.displayName
+        let raw = isAries ? selectedAriesModelOption.displayName : selectedModelOption.displayName
+        return raw
             .replacingOccurrences(of: " (Latest)", with: "")
             .replacingOccurrences(of: " (Fast)", with: "")
             .replacingOccurrences(of: " (recommended)", with: "")
@@ -97,6 +150,9 @@ struct TaskDetailView: View {
     }
 
     private var directorySummaryLabel: String {
+        if isAries && resolvedDirectory.path == nil {
+            return L("Not bound")
+        }
         let modeSuffix = plan.useIsolatedWorktree ? L("Worktree") : L("Main Dir")
         return "\(resolvedDirectory.displayName) · \(modeSuffix)"
     }
@@ -109,10 +165,45 @@ struct TaskDetailView: View {
         }
     }
 
-    private var isContinuingExistingLodySession: Bool {
+    private var isContinuingExistingSession: Bool {
         plan.continuityMode == .continueSessionIncremental
-            && item.previousReview?.engine == .lody
-            && item.previousReview?.canContinueSameSession == true
+            && (item.previousReview?.canContinue(on: plan.engine, for: item) ?? false)
+    }
+
+    private var isContinuingExistingLodySession: Bool {
+        !isAries && isContinuingExistingSession
+    }
+
+    private var isContinuingExistingAriesSession: Bool {
+        isAries && isContinuingExistingSession
+    }
+
+    private func selectReviewTool(_ engine: AgentEngine) {
+        guard engine != plan.engine else { return }
+        withAnimation(.snappy(duration: 0.16)) {
+            var next = coordinator.defaultPlan(for: item, engine: engine)
+            next.presetID = plan.presetID
+            next.extraInstructions = plan.extraInstructions
+            next.targetDirectoryOverride = plan.targetDirectoryOverride
+            plan = next
+        }
+        if engine == .aries && coordinator.ariesProviders.isEmpty && !coordinator.isCheckingAries {
+            Task { await coordinator.refreshAriesProviders() }
+        }
+    }
+
+    private func openDirectoryPicker() {
+        let panel = NSOpenPanel()
+        panel.title = L("Select local project folder for this review")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        if let cur = resolvedDirectory.path {
+            panel.directoryURL = URL(fileURLWithPath: cur, isDirectory: true)
+        }
+        if panel.runModal() == .OK, let url = panel.url {
+            plan.targetDirectoryOverride = url.path
+        }
     }
 
     private var useAgentTiles: Bool {
@@ -139,22 +230,29 @@ struct TaskDetailView: View {
     }
 
     private func selectContinuityMode(_ mode: ReviewContinuityMode) {
-        let wasContinuing = isContinuingExistingLodySession
+        let wasContinuing = isContinuingExistingSession
         withAnimation(.snappy(duration: 0.16)) {
             plan.continuityMode = mode
             let willContinue = mode == .continueSessionIncremental
-                && item.previousReview?.engine == .lody
-                && item.previousReview?.canContinueSameSession == true
+                && (item.previousReview?.canContinue(on: plan.engine, for: item) ?? false)
             if willContinue && !wasContinuing {
-                let continued = coordinator.defaultPlan(for: item)
+                let continued = coordinator.defaultPlan(for: item, engine: plan.engine)
                 plan.lodyAgentConfig = continued.lodyAgentConfig
+                plan.ariesProvider = continued.ariesProvider
                 plan.model = continued.model
                 plan.mode = continued.mode
             } else if !willContinue && wasContinuing {
-                let defaultAgent = coordinator.settings.lodyConfig.defaultAgentConfig
-                plan.lodyAgentConfig = defaultAgent
-                plan.model = coordinator.preferredLodyModel(forAgentConfig: defaultAgent)
-                plan.mode = coordinator.preferredLodyMode(forAgentConfig: defaultAgent)
+                if isAries {
+                    let providerID = coordinator.resolvedAriesProviderID(coordinator.settings.ariesProvider)
+                    plan.ariesProvider = providerID
+                    let preferred = coordinator.settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                    plan.model = preferred.isEmpty ? "default" : preferred
+                } else {
+                    let defaultAgent = coordinator.settings.lodyConfig.defaultAgentConfig
+                    plan.lodyAgentConfig = defaultAgent
+                    plan.model = coordinator.preferredLodyModel(forAgentConfig: defaultAgent)
+                    plan.mode = coordinator.preferredLodyMode(forAgentConfig: defaultAgent)
+                }
             }
         }
     }
@@ -180,7 +278,28 @@ struct TaskDetailView: View {
                         autoStartedBanner
                     }
                     contextBlock
-                    if !isContinuingExistingLodySession && useAgentTiles {
+                    if isGitHubPR && !isAutoStartedActive {
+                        ReviewToolPicker(selectedEngine: plan.engine) { nextEngine in
+                            selectReviewTool(nextEngine)
+                        }
+                    }
+                    if isAries && !isAutoStartedActive && !isContinuingExistingAriesSession {
+                        if coordinator.isCheckingAries || ariesServiceUnavailable {
+                            AriesUnavailableBanner(
+                                message: ariesUnavailableMessage,
+                                isChecking: coordinator.isCheckingAries,
+                                onOpenAries: { coordinator.openAriesApp() },
+                                onRetry: { Task { await coordinator.refreshAriesProviders() } }
+                            )
+                        }
+                        if ariesNeedsLocalFolder {
+                            AriesMissingDirectoryBanner(
+                                repository: item.payload.linkedRepository,
+                                onChooseFolder: { openDirectoryPicker() }
+                            )
+                        }
+                    }
+                    if !isAries && !isContinuingExistingLodySession && useAgentTiles {
                         lodyAgentTileRow
                             .disabled(isAutoStartedActive)
                             .opacity(isAutoStartedActive ? 0.6 : 1)
@@ -201,6 +320,11 @@ struct TaskDetailView: View {
             }
         }
         .frame(width: CDTheme.popoverWidth, height: showPromptPreview ? CDTheme.detailHeight + 104 : CDTheme.detailHeight)
+        .task {
+            if isAries && coordinator.ariesProviders.isEmpty && !coordinator.isCheckingAries {
+                await coordinator.refreshAriesProviders()
+            }
+        }
     }
 
     private var autoStartedBanner: some View {
@@ -219,8 +343,11 @@ struct TaskDetailView: View {
             }
 
             HStack(spacing: 6) {
-                if item.sessionHandle?.engine == .lody {
-                    CDPillButton(title: L("Open Lody"), systemImage: "cube.transparent") {
+                if let engine = item.sessionHandle?.engine, engine == .lody || engine == .aries {
+                    CDPillButton(
+                        title: engine == .aries ? L("Open Aries") : L("Open Lody"),
+                        systemImage: engine.symbolName
+                    ) {
                         coordinator.openHandoff(for: item)
                     }
                 }
@@ -407,6 +534,25 @@ struct TaskDetailView: View {
     }
 
     private var ctaButtonTitle: String {
+        if isAries {
+            if isContinuingExistingAriesSession {
+                return L("Continue Aries Session")
+            }
+            if coordinator.isCheckingAries {
+                return L("Checking Aries...")
+            }
+            if ariesServiceUnavailable {
+                return L("Aries Unavailable")
+            }
+            if ariesNeedsLocalFolder {
+                return L("Select a local folder")
+            }
+            let verb = (item.previousReview != nil) ? L("Re-review") : actionVerb
+            if !plan.model.isEmpty && plan.model != "default" {
+                return L("%1$@ · Aries (%2$@)", verb, compactModelLabel)
+            }
+            return L("%1$@ · Aries (%2$@)", verb, coordinator.ariesProviderDisplayName(for: ariesProviderID))
+        }
         if isContinuingExistingLodySession {
             return L("Continue Lody Session")
         }
@@ -501,7 +647,7 @@ struct TaskDetailView: View {
         CDInsetCard {
             VStack(spacing: 0) {
                 if let prev = item.previousReview {
-                    let canContinue = prev.canContinueSameSession && prev.engine == .lody
+                    let canContinue = prev.canContinue(on: plan.engine, for: item)
                     let allowedModes: [ReviewContinuityMode] = canContinue
                         ? [.continueSessionIncremental, .freshSessionIncremental, .freshSessionFull]
                         : [.freshSessionIncremental, .freshSessionFull]
@@ -510,10 +656,11 @@ struct TaskDetailView: View {
                             Button {
                                 selectContinuityMode(mode)
                             } label: {
+                                let label = mode.displayName(for: plan.engine)
                                 if plan.continuityMode == mode {
-                                    Label(mode.displayName, systemImage: "checkmark")
+                                    Label(label, systemImage: "checkmark")
                                 } else {
-                                    Text(mode.displayName)
+                                    Text(label)
                                 }
                             }
                         }
@@ -522,113 +669,193 @@ struct TaskDetailView: View {
                     CDHairlineDivider()
                 }
 
-                if !isContinuingExistingLodySession && !useAgentTiles {
+                if isAries {
+                    if !isContinuingExistingAriesSession {
+                        inlineMenuRow(
+                            label: L("Provider"),
+                            value: coordinator.ariesProviderDisplayName(for: ariesProviderID)
+                        ) {
+                            if coordinator.ariesProviders.isEmpty {
+                                Text(L("No ready providers"))
+                            } else {
+                                ForEach(coordinator.ariesProviders) { provider in
+                                    Button {
+                                        plan.ariesProvider = provider.id
+                                        let validModels = coordinator.modelsForAries(provider: provider.id)
+                                        if !validModels.contains(where: { $0.id == plan.model }) {
+                                            plan.model = "default"
+                                        }
+                                    } label: {
+                                        let title = provider.signedIn
+                                            ? provider.name
+                                            : L("%@ (Not signed in)", provider.name)
+                                        if provider.id.caseInsensitiveCompare(ariesProviderID) == .orderedSame {
+                                            Label(title, systemImage: "checkmark")
+                                        } else {
+                                            Text(title)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        CDHairlineDivider()
+
+                        inlineMenuRow(
+                            label: L("Model"),
+                            value: selectedAriesModelOption.displayName
+                        ) {
+                            ForEach(ariesModels) { option in
+                                Button {
+                                    plan.model = option.id
+                                } label: {
+                                    if option.id == plan.model {
+                                        Label(option.displayName, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.displayName)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if !isContinuingExistingLodySession && !useAgentTiles {
+                        inlineMenuRow(
+                            label: L("Lody Agent"),
+                            value: coordinator.lodyAgentConfigDisplayName(for: effectiveLodyAgentConfig)
+                        ) {
+                            Button {
+                                selectLodyAgent("default")
+                            } label: {
+                                if effectiveLodyAgentConfig == "default" || effectiveLodyAgentConfig.isEmpty {
+                                    Label(L("Workspace Default Agent"), systemImage: "checkmark")
+                                } else {
+                                    Text(L("Workspace Default Agent"))
+                                }
+                            }
+                            Divider()
+                            ForEach(lodyAgents) { agent in
+                                Button {
+                                    selectLodyAgent(agent.id)
+                                } label: {
+                                    let labelText = agent.models.isEmpty ? agent.name : L("%@ (%lld models)", agent.name, agent.models.count)
+                                    if matchesAgent(agent) {
+                                        Label(labelText, systemImage: "checkmark")
+                                    } else {
+                                        Text(labelText)
+                                    }
+                                }
+                            }
+                        }
+
+                        CDHairlineDivider()
+                    }
+
                     inlineMenuRow(
-                        label: L("Lody Agent"),
-                        value: coordinator.lodyAgentConfigDisplayName(for: effectiveLodyAgentConfig)
+                        label: L("Model"),
+                        value: selectedModelOption.displayName
                     ) {
-                        Button {
-                            selectLodyAgent("default")
-                        } label: {
-                            if effectiveLodyAgentConfig == "default" || effectiveLodyAgentConfig.isEmpty {
-                                Label(L("Workspace Default Agent"), systemImage: "checkmark")
-                            } else {
-                                Text(L("Workspace Default Agent"))
-                            }
-                        }
-                        Divider()
-                        ForEach(lodyAgents) { agent in
+                        ForEach(modelsForLody) { option in
                             Button {
-                                selectLodyAgent(agent.id)
+                                plan.model = option.id
                             } label: {
-                                let labelText = agent.models.isEmpty ? agent.name : L("%@ (%lld models)", agent.name, agent.models.count)
-                                if matchesAgent(agent) {
-                                    Label(labelText, systemImage: "checkmark")
+                                if option.id == plan.model {
+                                    Label(option.displayName, systemImage: "checkmark")
                                 } else {
-                                    Text(labelText)
+                                    Text(option.displayName)
                                 }
                             }
                         }
                     }
 
                     CDHairlineDivider()
-                }
 
-                inlineMenuRow(
-                    label: L("Model"),
-                    value: selectedModelOption.displayName
-                ) {
-                    ForEach(modelsForLody) { option in
-                        Button {
-                            plan.model = option.id
-                        } label: {
-                            if option.id == plan.model {
-                                Label(option.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(option.displayName)
-                            }
-                        }
-                    }
-                }
-
-                CDHairlineDivider()
-
-                inlineMenuRow(
-                    label: L("Mode"),
-                    value: selectedModeOption.displayName
-                ) {
-                    ForEach(modesForLody) { option in
-                        Button {
-                            plan.mode = option.id
-                        } label: {
-                            if option.id == selectedModeOption.id {
-                                Label(option.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(option.displayName)
-                            }
-                        }
-                    }
-                }
-
-                CDHairlineDivider()
-
-                HStack {
-                    Text(L("Effort"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    HStack(spacing: 2) {
-                        ForEach(ReasoningEffort.allCases) { effort in
-                            let selected = plan.effort == effort
+                    inlineMenuRow(
+                        label: L("Mode"),
+                        value: selectedModeOption.displayName
+                    ) {
+                        ForEach(modesForLody) { option in
                             Button {
-                                withAnimation(.snappy(duration: 0.14)) {
-                                    plan.effort = effort
-                                }
+                                plan.mode = option.id
                             } label: {
-                                Text(effort.shortLabel)
-                                    .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
-                                    .foregroundStyle(selected ? .primary : .secondary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(
-                                        selected ? CDTheme.selectedTileFill(for: scheme) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                            .strokeBorder(selected ? CDTheme.hairlineBorder(for: scheme) : .clear, lineWidth: 0.5)
-                                    )
+                                if option.id == selectedModeOption.id {
+                                    Label(option.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(option.displayName)
+                                }
                             }
-                            .buttonStyle(CDPlainButtonStyle())
                         }
                     }
-                    .padding(2)
-                    .background(CDTheme.subtleSurface(for: scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
 
-                if isContinuingExistingLodySession, let sid = item.previousReview?.sessionID {
+                    CDHairlineDivider()
+
+                    HStack {
+                        Text(L("Effort"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        HStack(spacing: 2) {
+                            ForEach(ReasoningEffort.allCases) { effort in
+                                let selected = plan.effort == effort
+                                Button {
+                                    withAnimation(.snappy(duration: 0.14)) {
+                                        plan.effort = effort
+                                    }
+                                } label: {
+                                    Text(effort.shortLabel)
+                                        .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
+                                        .foregroundStyle(selected ? .primary : .secondary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(
+                                            selected ? CDTheme.selectedTileFill(for: scheme) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                .strokeBorder(selected ? CDTheme.hairlineBorder(for: scheme) : .clear, lineWidth: 0.5)
+                                        )
+                                }
+                                .buttonStyle(CDPlainButtonStyle())
+                            }
+                        }
+                        .padding(2)
+                        .background(CDTheme.subtleSurface(for: scheme), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+
+                if isContinuingExistingAriesSession, let sid = item.previousReview?.sessionID {
+                    let shortSID = String(sid.prefix(8))
+                    HStack(spacing: 8) {
+                        Text(L("Resume Target"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .layoutPriority(1)
+                        Spacer(minLength: 4)
+                        HStack(spacing: 4) {
+                            Image(systemName: AgentEngine.aries.symbolName)
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(AgentEngine.aries.brandAccent)
+                            Text(L("Existing Aries · %@", shortSID))
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .truncationMode(.middle)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            CDTheme.subtleSurface(for: scheme),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8.5)
+                } else if isContinuingExistingLodySession, let sid = item.previousReview?.sessionID {
                     CDHairlineDivider()
                     let shortSID = String(sid.prefix(8))
                     let targetLabel: String = {
@@ -691,10 +918,13 @@ struct TaskDetailView: View {
                             Button {
                                 plan.useIsolatedWorktree = true
                             } label: {
+                                let labelText = isAries
+                                    ? L("Aries isolated worktree (default, keeps your branch untouched)")
+                                    : L("Isolated Git Worktree (default, keeps your branch untouched)")
                                 if plan.useIsolatedWorktree {
-                                    Label(L("Isolated Git Worktree (default, keeps your branch untouched)"), systemImage: "checkmark")
+                                    Label(labelText, systemImage: "checkmark")
                                 } else {
-                                    Text(L("Isolated Git Worktree (default, keeps your branch untouched)"))
+                                    Text(labelText)
                                 }
                             }
                             Button {
@@ -726,17 +956,7 @@ struct TaskDetailView: View {
 
                             Divider()
                             Button(L("Choose Another Folder...")) {
-                                let panel = NSOpenPanel()
-                                panel.title = L("Select local project folder for this review")
-                                panel.canChooseFiles = false
-                                panel.canChooseDirectories = true
-                                panel.allowsMultipleSelection = false
-                                if let cur = resolvedDirectory.path {
-                                    panel.directoryURL = URL(fileURLWithPath: cur, isDirectory: true)
-                                }
-                                if panel.runModal() == .OK, let url = panel.url {
-                                    plan.targetDirectoryOverride = url.path
-                                }
+                                openDirectoryPicker()
                             }
                         }
                     }
@@ -845,7 +1065,7 @@ struct TaskDetailView: View {
                     continuityMode: plan.continuityMode
                 )
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L("Message to send to Lody"))
+                    Text(isAries ? L("Message to send to Aries") : L("Message to send to Lody"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
                     ScrollView {
@@ -889,6 +1109,8 @@ struct TaskDetailView: View {
                 coordinator.confirmAndRun(itemID: item.id, plan: plan)
                 onBack()
             }
+            .disabled(isPrimaryCTADisabled)
+            .opacity(isPrimaryCTADisabled ? 0.45 : 1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

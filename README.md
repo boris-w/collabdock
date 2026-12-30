@@ -7,7 +7,7 @@
 
 简体中文 | [English](README.en.md)
 
-macOS 菜单栏应用：把 GitHub 上找你 Review 的 PR 收进一个收件箱，经你确认后，通过 [Lody](https://lody.ai)（可选 Claude Code、Codex、Antigravity 等 Agent 与模型）在隔离的 git worktree 中启动后台审查会话，并实时跟踪会话状态与上下文用量。
+macOS 菜单栏应用：把 GitHub 上找你 Review 的 PR 收进一个收件箱，经你确认后，通过 [Lody](https://lody.ai)（默认）或本机 Aries 桌面端在隔离的 git worktree 中启动后台审查会话，并实时跟踪会话状态与上下文用量。
 
 <p align="center">
   <img src="docs/images/showcase-02-pending-multiplatform-light.png" width="380" alt="收件箱">
@@ -26,11 +26,13 @@ macOS 菜单栏应用：把 GitHub 上找你 Review 的 PR 收进一个收件箱
 - **GitHub 收件箱**：轮询 `/notifications`（`If-Modified-Since` 条件请求，304 不计配额）；token 缺 `notifications` scope 时自动降级为 Search API（每 180 秒对齐，打开弹窗距上次对齐超 60 秒自动同步）。也可以点 `+` 直接粘贴 PR 链接或 `owner/repo#123`。
 - **我的 PR（Review 感知）**：独立「我的 PR」标签页列出你发起的开着 PR（含 Draft），按「要求修改 → 等待 review → 已通过」分组展示每个 reviewer 的结论、待审人与未解决讨论数；有人提交 review（通过 / 要求修改 / 评论）时立即弹出 macOS 通知、标记未读并在菜单栏小猫亮起圆点，支持按通知类型、忽略机器人与多选仓库过滤，合并/关闭后自动归档到「已完成」（全程只读）。
 - **触发规则**：分别开关 `@我` 评论（可要求包含关键词，如 `review`、`cr`、`帮忙看`；你已是 reviewer 的 PR 免关键词放行）、Request Review、团队指派；支持仓库白/黑名单（`owner/*` 通配）、忽略 Draft PR 和 Bot。
-- **执行前人工确认与可选自动开始**：默认每个任务都在确认卡片上由你选好 Lody Agent（如 Claude Code / Codex / Antigravity）、模型、思考强度、提示词模板和项目目录后再派发，并可预览提示词原文；也支持在「设置 → 触发规则」按触发方式与仓库白名单（`owner/*`）开启「收到请求自动开始审查」（默认关闭），并可在菜单栏底栏一键暂停/恢复，或在详情页停止并换设置重来。
-- **开始审查 👀 标记**：Lody 会话派发成功后，默认在触发评论或 PR 上加一个 👀 表情（`eyes` reaction），让作者知道已经在看了（ADR-009：CollabDock 唯一的 GitHub 写操作，可在设置中随时关闭以保持完全只读）。
-- **Lody 编排执行**：通过本机 `lody` CLI（未全局安装时自动回退到 `npx -y lody@latest`）实时拉取工作区、Agent、模型、本地项目与已绑定 GitHub 仓库目录，后台派发会话并持续轮询进度，一键通过 `lody://` 链接在 Lody Desktop 中打开或继续追问。
-- **隔离 worktree**：自动路由到本地 Lody 项目（使用 Lody 原生 `--worktree --branch` 隔离分支）、云端已绑定仓库或本地自动创建的隔离 worktree，不动你当前的工作分支和未提交修改。
-- **增量复审**：PR 有新提交后再次请求 Review，旧卡片自动归档为「已进入第 N 轮」，新卡片标为「第 N 轮复审」，默认续聊上一轮 Lody 会话（`lody session chat`）只看增量改动，也可以新开增量或全量会话；检测到 rebase / force-push 时自动回退为全量范围。
+- **执行前人工确认与可选自动开始**：默认每个任务都在确认卡片上由你选择审查工具（Lody 或本机 Aries）、Agent / Provider、模型、提示词模板和项目目录后再派发，并可预览提示词原文；单张 PR 卡片切换工具不会改动全局默认设置。也支持在「设置 → 触发规则」按触发方式与仓库白名单（`owner/*`）开启「收到请求自动开始审查」（默认关闭，遵循全局默认工具），并可在菜单栏底栏一键暂停/恢复，或在详情页停止并换设置重来。
+- **开始审查 👀 标记**：审查会话派发成功后，默认在触发评论或 PR 上加一个 👀 表情（`eyes` reaction），让作者知道已经在看了（ADR-009 / ADR-010：CollabDock 唯一的 GitHub 写操作，可在设置中随时关闭以保持完全只读）。
+- **Lody 与本机 Aries 双编排支持**：
+  - **Lody（默认）**：通过本机 `lody` CLI（未全局安装时自动回退到 `npx -y lody@latest`）实时拉取工作区、Agent、模型、本地项目与已绑定 GitHub 仓库目录，后台派发会话并持续轮询进度，一键通过 `lody://` 链接在 Lody Desktop 中打开或继续追问。
+  - **本机 Aries**：通过本机 loopback 协议（`127.0.0.1`）读取就绪 Provider（默认 Codex）与动态可选模型；GitHub PR 要求已有本地仓库，拉取并核验 exact `headSHA` 后默认交给 Aries 原生隔离 Worktree 执行（不改动用户当前分支，Worktree 生命周期由 Aries 管理）。支持 `aries://agent/<id>` 一键打开、实时监控、等待授权提示、停止取消、重启恢复与用量回补；Aries 不可用或缺少本地目录时明确提示，绝不静默改派 Lody。
+- **隔离 worktree**：Lody 与 Aries 均默认在隔离 worktree 中检出 PR 提交，不动你当前的工作分支和未提交修改；也可在确认卡片或设置中切换为项目主目录。
+- **增量复审**：PR 有新提交后再次请求 Review，旧卡片自动归档为「已进入第 N 轮」，新卡片标为「第 N 轮复审」。Lody 默认续聊上一轮会话（`lody session chat`）；Aries 仅在同工具、同提交且原会话空闲时续聊，新提交自动新开增量会话，绝不串用不同工具的会话 ID。
 - **自动归档**：你在 GitHub 上 Approve，或 PR 被合并/关闭后，条目自动移到「已完成」；Request Changes 的 PR 留在收件箱并标示「待修复」。
 - **用量统计**：本地 SQLite 记录每次审查的 Lody 上下文用量（续聊轮次仅记相对上一轮的新增上下文）、本轮耗时和估算 API 价值，按天、模型、仓库汇总，可导出 CSV，币种可选 USD / CNY。
 - **双语界面**：支持简体中文与英文（默认跟随 macOS 系统语言，无匹配时回退英文），可在「设置 → 工作区」手动切换并重启生效。
@@ -54,9 +56,9 @@ GitHub 通知 / 待审 PR
 PR 标题、评论和提交信息都是外部可控的输入。CollabDock 的防护分为几层：
 
 1. **人工门控（默认）**：默认不会自动执行任何东西，只有你在确认卡片上点击确认才会派发 Lody 会话；如主动开启「自动开始审查」，也只对符合触发方式与仓库白名单的 GitHub PR 生效，且随时可暂停或停止重来。
-2. **默认只读模式**：若所选 Lody Agent 提供只读 / plan 模式（如 `plan`、`read-only`），派发时会自动传入该只读模式。
-3. **极简提示词边界**：发给 Lody 的消息只包含你配置的模板（首次审查 / PR 更新后复审）及可选补充指令，外部 PR 标题、正文、评论或分支名均不拼入提示词；仅渲染经严格校验的有限占位符（`{{pr_url}}`、`{{repo}}`、`{{number}}`、`{{head_sha}}`、`{{previous_sha}}`），降低提示词与命令注入风险（但不能替代人工审查）。
-4. **GitHub token 与宿主会话隔离**：token 由 `gh auth token` 获取，只在应用进程内发往已配置的 GitHub API 主机。启动 `lody` 子进程前会剥离 `GITHUB_TOKEN`、`GH_TOKEN`、`GH_ENTERPRISE_TOKEN` 以及 `ELECTRON_RUN_AS_NODE`、`LODY_*` 宿主环境变量，并在中性临时目录启动，防止目标仓库内同名 `package.json` 劫持 `npx`。
+2. **默认不提权**：Lody 默认跟随 Agent 自身模式（可在确认卡片或设置中显式选择）；Aries 派发时省略 `modeId`，遵循所选 Provider 的默认权限策略且绝不请求 bypass / full-access，需要人工审批时卡片明确标示「等待授权」。
+3. **极简提示词边界**：发给审查工具的消息只包含你配置的模板（首次审查 / PR 更新后复审）及可选补充指令，外部 PR 标题、正文、评论或分支名均不拼入提示词；仅渲染经严格校验的有限占位符（`{{pr_url}}`、`{{repo}}`、`{{number}}`、`{{head_sha}}`、`{{previous_sha}}`），降低提示词与命令注入风险（但不能替代人工审查）。
+4. **凭据与宿主会话隔离**：GitHub token 仅在应用进程内发往已配置的 GitHub API 主机；Aries 本地认证凭据仅用于本机 `127.0.0.1` loopback 连接且绝不写入日志。启动子进程前会剥离 `GITHUB_TOKEN`、`GH_TOKEN`、`GH_ENTERPRISE_TOKEN` 以及 `ELECTRON_RUN_AS_NODE`、`LODY_*`、`ARIES_*` 宿主环境变量，并在中性临时目录启动。
 5. **最小化 GitHub 写入**：CollabDock 唯一可能发出的 GitHub 写请求是开始审查时的 👀 表情（默认开启，关掉后完全只读）；评论地址须经严格同源与路径校验才使用，否则一律退回 PR 本身，token 绝不发往其他主机。CollabDock 绝不代发任何评论、Review 草稿或 Approve。
 
 需要说明的边界：Lody 会话中的 Agent 仍以你的系统用户身份运行，其权限与网络访问由对应 Lody Agent 配置决定。CollabDock 本身没有服务端，也没有遥测，只访问 GitHub API 和本机 Lody CLI。
@@ -69,7 +71,7 @@ PR 标题、评论和提交信息都是外部可控的输入。CollabDock 的防
 - 从源码构建：Xcode 16 或更高版本（Swift 6 工具链）
 - [GitHub CLI](https://cli.github.com) 已登录：`gh auth login`
   - 建议补充 `notifications` 权限：`gh auth refresh -s notifications`（没有的话会降级为 Search API，轮询间隔 180 秒）
-- [Lody](https://lody.ai) CLI 已登录（全局 `lody` 或可用的 `npx`，可执行 `npx -y lody@latest login`）
+- [Lody](https://lody.ai) CLI 已登录（全局 `lody` 或可用的 `npx`，可执行 `npx -y lody@latest login`），或本机已运行 Aries 桌面端并登录至少一个 Provider
 - `git`
 
 ## 安装

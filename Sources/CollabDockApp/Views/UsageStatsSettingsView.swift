@@ -54,7 +54,7 @@ struct UsageStatsSettingsView: View {
                     .labelsHidden()
                     .frame(width: 96)
 
-                    Button(coordinator.isSyncingLodyUsage ? L("Syncing...") : L("Sync Lody")) {
+                    Button(coordinator.isSyncingLodyUsage ? L("Syncing...") : L("Sync Usage")) {
                         Task { await coordinator.syncPendingLodyUsage() }
                     }
                     .controlSize(.small)
@@ -111,7 +111,7 @@ struct UsageStatsSettingsView: View {
                             .foregroundStyle(.tertiary)
                         Text(L("No review usage in the selected range"))
                             .font(.subheadline.weight(.medium))
-                        Text(L("Run PR reviews via Lody to track context usage, models, and estimated API cost."))
+                        Text(L("Run PR reviews via Lody or Aries to track context usage, models, and estimated API cost."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -185,7 +185,8 @@ struct UsageStatsSettingsView: View {
                         AgentEngine.claudeCode.shortName: AgentEngine.claudeCode.brandAccent,
                         AgentEngine.codex.shortName: AgentEngine.codex.brandAccent,
                         AgentEngine.antigravity.shortName: AgentEngine.antigravity.brandAccent,
-                        AgentEngine.lody.shortName: AgentEngine.lody.brandAccent
+                        AgentEngine.lody.shortName: AgentEngine.lody.brandAccent,
+                        AgentEngine.aries.shortName: AgentEngine.aries.brandAccent
                     ])
                     .chartYAxis {
                         AxisMarks(position: .leading) { val in
@@ -326,7 +327,7 @@ struct UsageStatsSettingsView: View {
             return L("Legacy CLI + Lody context")
         }
         if report.contextWindowTokensTotal > 0 {
-            return L("Lody session context total")
+            return L("Session context total")
         }
         return L("Legacy CLI exact measurement")
     }

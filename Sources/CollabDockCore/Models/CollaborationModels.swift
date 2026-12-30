@@ -179,15 +179,16 @@ public enum CollaborationPayload: Codable, Hashable, Sendable {
 
 // MARK: - AI 执行引擎与计划模型（关联 REQ-007, ADR-003）
 
-/// AI 执行引擎标识（当前仅提供 Lody 编排层；保留旧直连引擎 raw case 以兼容历史任务、用量账本与复审上下文解码）
+/// AI 执行引擎标识（支持 Lody 与本地 Aries 编排层；保留旧直连引擎 raw case 以兼容历史任务、用量账本与复审上下文解码）
 public enum AgentEngine: String, CaseIterable, Codable, Sendable, Identifiable {
     case claudeCode = "claude"
     case codex = "codex"
     case antigravity = "agy"
     case lody = "lody"
+    case aries = "aries"
 
-    /// 当前界面与执行层可选的引擎（Lody-only）
-    public static let selectableEngines: [AgentEngine] = [.lody]
+    /// 当前界面与执行层可选的审查工具（Lody 与 Aries）
+    public static let selectableEngines: [AgentEngine] = [.lody, .aries]
 
     public var id: String { rawValue }
 
@@ -197,6 +198,7 @@ public enum AgentEngine: String, CaseIterable, Codable, Sendable, Identifiable {
         case .codex: return "Codex CLI"
         case .antigravity: return "Antigravity (agy)"
         case .lody: return "Lody (lody.ai)"
+        case .aries: return "Aries"
         }
     }
 
@@ -227,6 +229,10 @@ public enum AgentEngine: String, CaseIterable, Codable, Sendable, Identifiable {
         case .lody:
             return [
                 ModelOption(id: "default", displayName: CoreL10n.string("Follow Agent Default"))
+            ]
+        case .aries:
+            return [
+                ModelOption(id: "default", displayName: CoreL10n.string("Follow Default Model"))
             ]
         }
     }
@@ -805,9 +811,10 @@ public enum CollaborationTaskStatus: String, Codable, Hashable, Sendable {
     }
 }
 
-/// 异步派发后台会话（如 Lody）的实时远端执行状态（关联 ITER-015）
+/// 异步派发后台会话（Lody / Aries）的实时远端执行状态（关联 ITER-015）
 public enum RemoteSessionStatus: String, Codable, Hashable, Sendable {
     case running
+    case waitingPermission
     case completed
     case failed
 }
@@ -871,6 +878,29 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
         }
         return engine == .lody
     }
+
+    /// 判断本轮复审是否可在指定审查工具上续聊上一轮原会话：
+    /// - 必须同引擎且存在非空会话 ID；
+    /// - Aries 仅在同提交（headSHA 相同）时允许续聊，新提交一律开新的增量会话。
+    public func canContinue(on selected: AgentEngine, for item: CollaborationItem) -> Bool {
+        guard let sid = sessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !sid.isEmpty,
+              engine == selected else {
+            return false
+        }
+        switch selected {
+        case .lody:
+            return true
+        case .aries:
+            guard case .codeChange(let code) = item.payload,
+                  !code.headSHA.isEmpty else {
+                return false
+            }
+            return reviewedHeadSHA.caseInsensitiveCompare(code.headSHA) == .orderedSame
+        case .claudeCode, .codex, .antigravity:
+            return false
+        }
+    }
 }
 
 /// 重复审查（开发修复后再次叫你 Review）的执行策略（关联 REQ-010, TASK-015, ITER-013）
@@ -911,6 +941,20 @@ public enum ReviewContinuityMode: String, CaseIterable, Codable, Hashable, Senda
             return CoreL10n.string("Start a new Lody session with your follow-up template", language: language)
         case .freshSessionFull:
             return CoreL10n.string("Start a new Lody session with your first-review template", language: language)
+        }
+    }
+
+    public func displayName(for engine: AgentEngine, in language: ResolvedLanguage = CoreL10n.currentLanguage) -> String {
+        guard engine == .aries else {
+            return displayName(in: language)
+        }
+        switch self {
+        case .continueSessionIncremental:
+            return CoreL10n.string("Continue the previous Aries session with your follow-up template (recommended)", language: language)
+        case .freshSessionIncremental:
+            return CoreL10n.string("Start a new Aries session with your follow-up template", language: language)
+        case .freshSessionFull:
+            return CoreL10n.string("Start a new Aries session with your first-review template", language: language)
         }
     }
 }
@@ -1112,6 +1156,8 @@ public struct ExecutionPlan: Codable, Hashable, Sendable {
     /// 关联的上一轮审查上下文（用于续聊会话 ID 与增量 Diff 基线 SHA）
     public var previousReview: PreviousReviewContext?
     public var extraInstructions: String
+    /// 目标 Aries Provider ID（如 `codex` / `claude` / `antigravity`，仅 `engine == .aries` 时使用）
+    public var ariesProvider: String?
 
     public init(
         engine: AgentEngine = .lody,
@@ -1126,7 +1172,8 @@ public struct ExecutionPlan: Codable, Hashable, Sendable {
         useIsolatedWorktree: Bool = true,
         continuityMode: ReviewContinuityMode = .freshSessionFull,
         previousReview: PreviousReviewContext? = nil,
-        extraInstructions: String = ""
+        extraInstructions: String = "",
+        ariesProvider: String? = nil
     ) {
         self.engine = engine
         self.model = model
@@ -1141,6 +1188,7 @@ public struct ExecutionPlan: Codable, Hashable, Sendable {
         self.continuityMode = continuityMode
         self.previousReview = previousReview
         self.extraInstructions = extraInstructions
+        self.ariesProvider = ariesProvider
     }
 }
 

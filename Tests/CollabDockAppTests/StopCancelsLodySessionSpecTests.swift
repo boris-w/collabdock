@@ -25,6 +25,7 @@ struct StopCancelsLodySessionSpecTests {
                 taskStore: MemoryTaskStore(),
                 connectorFactory: FakeConnectorFactory(),
                 backendFactory: backends,
+                ariesBackend: .offlineForTesting,
                 systemIntegration: system,
                 clock: FixedClock()
             )

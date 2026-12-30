@@ -47,7 +47,7 @@ public struct SettingsView: View {
                 .tabItem { Label(L("Rules"), systemImage: "line.3.horizontal.decrease.circle") }
                 .tag(SettingsTab.triggerRules)
             enginesTab
-                .tabItem { Label("Lody", systemImage: "cube.transparent") }
+                .tabItem { Label(L("Review Tools"), systemImage: "cube.transparent") }
                 .tag(SettingsTab.engines)
             workspacesTab
                 .tabItem { Label(L("Workspace"), systemImage: "folder") }
@@ -341,7 +341,7 @@ public struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text(L("When enabled, matching GitHub PR requests are dispatched to Lody automatically with your default Agent and model. You can pause anytime from the menu bar."))
+                    Text(L("When enabled, matching GitHub PR requests are dispatched automatically using your default review tool and settings. You can pause anytime from the menu bar."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -349,7 +349,7 @@ public struct SettingsView: View {
 
             Section(L("GitHub Feedback")) {
                 Toggle(L("Add 👀 reaction on PR when review starts"), isOn: $coordinator.settings.markReviewStartWithReaction)
-                Text(L("CollabDock's only GitHub write action: adds 👀 to the triggering comment or PR once Lody starts reviewing so the author knows it is being looked at. Turn off for read-only GitHub access."))
+                Text(L("CollabDock's only GitHub write action: adds 👀 to the triggering comment or PR once a review session starts so the author knows it is being looked at. Turn off for read-only GitHub access."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -520,7 +520,20 @@ public struct SettingsView: View {
         )
 
         return Form {
-            Section(L("Default Execution Preferences")) {
+            Section(L("Default Review Tool")) {
+                Picker(L("Default Tool"), selection: $coordinator.settings.defaultEngine) {
+                    ForEach(AgentEngine.selectableEngines) { engine in
+                        Text(engine.displayName).tag(engine)
+                    }
+                }
+                Text(L("New PR cards and auto-start reviews use this tool by default. Switching tools on a single PR card does not change your global default."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            AriesSettingsSection(coordinator: coordinator)
+
+            Section(L("Lody Defaults")) {
                 Picker(L("Default Lody Agent"), selection: lodyAgentSelectionBinding) {
                     Text(L("Workspace Default Agent")).tag("default")
                     Divider()
@@ -657,34 +670,59 @@ public struct SettingsView: View {
             }
 
             Section {
-                ForEach(AgentEngine.selectableEngines) { engine in
-                    let probe = coordinator.environment?.engines[engine]
-                    let modelSummary: String = {
-                        if let catalog = coordinator.lodyCatalog, !catalog.agentConfigs.isEmpty {
-                            return L("%1$lld agents · %2$lld models", catalog.agentConfigs.count, catalog.totalModelCount)
-                        }
-                        return L("%lld built-in agents", coordinator.lodyAgentConfigOptions.count)
-                    }()
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(probe?.isInstalled == true ? CDTheme.statusGreen : Color.secondary.opacity(0.35))
-                            .frame(width: 7, height: 7)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(engine.displayName)
-                                .font(.subheadline.weight(.medium))
-                            Text(probe?.executablePath ?? probe?.errorMessage ?? L("Detecting..."))
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(probe?.version ?? (probe?.isInstalled == false ? L("Not installed") : "..."))
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                            Text(modelSummary)
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
+                let lodyProbe = coordinator.environment?.engines[.lody]
+                let modelSummary: String = {
+                    if let catalog = coordinator.lodyCatalog, !catalog.agentConfigs.isEmpty {
+                        return L("%1$lld agents · %2$lld models", catalog.agentConfigs.count, catalog.totalModelCount)
+                    }
+                    return L("%lld built-in agents", coordinator.lodyAgentConfigOptions.count)
+                }()
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(lodyProbe?.isInstalled == true ? CDTheme.statusGreen : Color.secondary.opacity(0.35))
+                        .frame(width: 7, height: 7)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AgentEngine.lody.displayName)
+                            .font(.subheadline.weight(.medium))
+                        Text(lodyProbe?.executablePath ?? lodyProbe?.errorMessage ?? L("Detecting..."))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(lodyProbe?.version ?? (lodyProbe?.isInstalled == false ? L("Not installed") : "..."))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                        Text(modelSummary)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(!coordinator.ariesProviders.isEmpty ? CDTheme.statusGreen : CDTheme.statusAmber)
+                        .frame(width: 7, height: 7)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AgentEngine.aries.displayName)
+                            .font(.subheadline.weight(.medium))
+                        Text(
+                            !coordinator.ariesProviders.isEmpty
+                                ? L("Local Aries service (127.0.0.1)")
+                                : (coordinator.ariesError ?? L("Not connected"))
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(!coordinator.ariesProviders.isEmpty ? L("Connected") : L("Unavailable"))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                        Text(L("%lld ready providers", coordinator.ariesProviders.count))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                     }
                 }
 
@@ -694,7 +732,7 @@ public struct SettingsView: View {
                 }
             } header: {
                 HStack {
-                    Text(L("Local CLI Detection"))
+                    Text(L("Local Tools Detection"))
                     Spacer()
                     Button(coordinator.isDetectingEnvironment ? L("Detecting...") : L("Re-detect")) {
                         Task { await coordinator.refreshEnvironment() }
@@ -705,6 +743,11 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .task {
+            if coordinator.ariesProviders.isEmpty && coordinator.ariesError == nil && !coordinator.isCheckingAries {
+                await coordinator.refreshAriesProviders()
+            }
+        }
     }
 
     private func toolRow(title: String, probe: CLIProbeStatus) -> some View {
@@ -1134,7 +1177,7 @@ public struct SettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L("Leave blank to use the built-in default for the current UI language. Only the rendered template (plus any extra note) is sent to Lody."))
+                    Text(L("Leave blank to use the built-in default for the current UI language. Only the rendered template (plus any extra note) is sent to the selected review tool."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(L("Supported placeholders: %@", "{{pr_url}}, {{repo}}, {{number}}, {{head_sha}}, {{previous_sha}}"))

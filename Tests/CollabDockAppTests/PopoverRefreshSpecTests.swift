@@ -18,6 +18,7 @@ struct PopoverRefreshSpecTests {
             detector: StaticEnvironment(),
             taskStore: MemoryTaskStore(),
             connectorFactory: FakeConnectorFactory(source: source),
+            ariesBackend: .offlineForTesting,
             systemIntegration: RecordingSystemIntegration(),
             clock: clock
         )

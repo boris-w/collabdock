@@ -69,17 +69,17 @@ public enum ReviewExecutionOutcome: Sendable {
     case cancelled(itemID: String, runID: UUID)
 }
 
-/// Core 层审查执行编排服务（零 SwiftUI/AppKit 依赖，Lody-only）：
-/// 串联「准备 Lody 上下文 → 派发 Lody 后台会话 → 记账 → 持久化」，全程以 `ExecutionRunTicket` 控制取消。
+/// Core 层审查执行编排服务（零 SwiftUI/AppKit 依赖，支持 Lody 与本地 Aries）：
+/// 串联「准备工作区上下文 → 派发后台会话 → 记账 → 持久化」，全程以 `ExecutionRunTicket` 控制取消。
 /// 约束：所有 `TaskStore` 写入失败（`upsertItem` / `upsertUsageRun`）必须抛出 `PersistenceError`，严禁 `try?` 静默吞错。
 public struct ReviewExecutionService: Sendable {
-    public let backend: any ExecutionBackend
+    public let backend: any ReviewBackend
     public let store: any TaskStore
     public let clock: any ClockProviding
     public let reactor: (any PullRequestReacting)?
 
     public init(
-        backend: any ExecutionBackend = LodyBackend(),
+        backend: any ReviewBackend = LodyBackend(),
         store: any TaskStore,
         clock: any ClockProviding = SystemClock(),
         reactor: (any PullRequestReacting)? = nil
@@ -91,9 +91,9 @@ public struct ReviewExecutionService: Sendable {
     }
 
     /// 执行完整审查流水线：
-    /// 1. 规整执行计划（始终落到 Lody 后台会话；外来引擎计划重置 model 为 `"default"`；外来上一轮会话降级为 `.freshSessionIncremental`）
-    /// 2. `backend.prepareWorkspace` 准备 Lody 工作区上下文
-    /// 3. `backend.execute` 派发至 Lody 后台会话（使用 `ticket.primary`）
+    /// 1. 规整执行计划（按选定后端绑定到 Lody 或 Aries 后台会话；外来引擎计划在 Lody 后端重置 model 为 `"default"`；外来上一轮会话降级为 `.freshSessionIncremental`）
+    /// 2. `backend.prepareWorkspace` 准备上下文与本地仓库引用
+    /// 3. `backend.execute` 派发至后台会话（使用 `ticket.primary`）
     /// 4. 记录 `ReviewUsageRun` 至 `store`（失败抛出 `PersistenceError`）
     /// 5. 持久化被跟踪的卡片状态并返回 `.backgroundDispatched`；任意阶段取消即返回 `.cancelled`
     public func execute(
@@ -104,25 +104,29 @@ public struct ReviewExecutionService: Sendable {
         let item = request.item
         var plan = request.plan
 
-        if plan.engine != .lody {
-            plan.engine = .lody
-            plan.model = "default"
+        switch backend.kind {
+        case .aries:
+            guard plan.engine == .aries else {
+                throw AriesError.rejected
+            }
+            plan.lodyAgentConfig = nil
+        case .lody:
+            // Explicit Aries plans must never silently fall back to Lody.
+            if plan.engine == .aries {
+                throw AriesError.unavailable
+            }
+            if plan.engine != .lody {
+                plan.engine = .lody
+                plan.model = "default"
+            }
         }
         plan.launchMode = .nativeBackgroundSession
 
-        let canContinuePreviousLody: Bool = {
-            guard let prev = plan.previousReview,
-                  prev.engine == .lody,
-                  let sid = prev.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !sid.isEmpty else {
-                return false
-            }
-            return true
-        }()
-        if plan.continuityMode == .continueSessionIncremental && !canContinuePreviousLody {
+        let canContinuePrevious = plan.previousReview?.canContinue(on: plan.engine, for: item) ?? false
+        if plan.continuityMode == .continueSessionIncremental && !canContinuePrevious {
             plan.continuityMode = .freshSessionIncremental
         }
-        let isResumingSameLody = (plan.continuityMode == .continueSessionIncremental && canContinuePreviousLody)
+        let isResumingSameSession = (plan.continuityMode == .continueSessionIncremental && canContinuePrevious)
 
         let emit: @Sendable (CollaborationTaskStatus, String) -> Void = { status, message in
             guard !ticket.isCancelled else { return }
@@ -167,13 +171,16 @@ public struct ReviewExecutionService: Sendable {
             return .cancelled(itemID: item.id, runID: ticket.runID)
         }
 
-        // 2. 派发 Lody 后台会话
-        emit(
-            .running,
-            isResumingSameLody
-                ? CoreL10n.format("Sending round %lld follow-up review to the existing Lody session...", item.reviewRound)
-                : CoreL10n.format("Starting %@ (%@)...", AgentEngine.lody.displayName, plan.model)
-        )
+        // 2. 派发后台会话
+        let dispatchMessage: String
+        if isResumingSameSession {
+            dispatchMessage = plan.engine == .aries
+                ? CoreL10n.format("Sending round %lld follow-up review to the existing Aries session...", item.reviewRound)
+                : CoreL10n.format("Sending round %lld follow-up review to the existing Lody session...", item.reviewRound)
+        } else {
+            dispatchMessage = CoreL10n.format("Starting %@ (%@)...", plan.engine.displayName, plan.model)
+        }
+        emit(.running, dispatchMessage)
 
         let runRequest = AgentRunRequest(
             item: item,
@@ -203,7 +210,7 @@ public struct ReviewExecutionService: Sendable {
 
         // 3. 记录用量并落盘
         let fellBackToNewSession = runResult.fellBackToNewSession
-        let continuedExistingSession = isResumingSameLody && !fellBackToNewSession
+        let continuedExistingSession = isResumingSameSession && !fellBackToNewSession
         var recordedPlan = plan
         if fellBackToNewSession {
             recordedPlan.continuityMode = .freshSessionIncremental
@@ -224,11 +231,19 @@ public struct ReviewExecutionService: Sendable {
         dispatched.sessionHandle = runResult.sessionHandle
         dispatched.sessionID = runResult.sessionHandle?.sessionID
         dispatched.remoteSessionStatus = .running
-        dispatched.dispatchedLodyAgentConfig = Self.normalizedDispatchedValue(plan.lodyAgentConfig)
+        dispatched.dispatchedLodyAgentConfig = (plan.engine == .lody)
+            ? Self.normalizedDispatchedValue(plan.lodyAgentConfig)
+            : nil
         dispatched.dispatchedModel = Self.normalizedDispatchedValue(plan.model)
 
         let summaryText: String
-        if fellBackToNewSession {
+        if plan.engine == .aries {
+            if continuedExistingSession {
+                summaryText = CoreL10n.format("Sent round %lld follow-up review to the existing Aries session; analyzing in background...", item.reviewRound)
+            } else {
+                summaryText = CoreL10n.string("Aries is reviewing in the background. Click \"Open Aries\" anytime to view live progress.")
+            }
+        } else if fellBackToNewSession {
             summaryText = CoreL10n.string("The previous Lody session could not be restored; started a new Lody session.")
         } else if continuedExistingSession {
             summaryText = CoreL10n.format("Sent round %lld incremental re-review to the existing Lody session; analyzing in background...", item.reviewRound)
@@ -273,8 +288,8 @@ public struct ReviewExecutionService: Sendable {
             title: request.item.title,
             reviewRound: request.item.reviewRound,
             continuityMode: plan.continuityMode,
-            engine: .lody,
-            lodyAgentName: request.lodyAgentDisplayName,
+            engine: plan.engine,
+            lodyAgentName: plan.engine == .lody ? request.lodyAgentDisplayName : nil,
             model: plan.model,
             effort: plan.effort,
             sessionID: result.sessionHandle?.sessionID,

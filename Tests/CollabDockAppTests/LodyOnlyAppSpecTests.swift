@@ -19,6 +19,7 @@ struct LodyOnlyAppSpecTests {
             taskStore: MemoryTaskStore(),
             connectorFactory: FakeConnectorFactory(),
             backendFactory: QueueBackendFactory([backend]),
+            ariesBackend: .offlineForTesting,
             systemIntegration: RecordingSystemIntegration(),
             clock: FixedClock()
         )
