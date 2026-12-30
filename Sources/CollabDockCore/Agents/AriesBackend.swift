@@ -26,31 +26,44 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         let prompt: String
     }
 
-    /// Scopes idempotency keys strictly to a single uncertain (timed-out) creation attempt.
-    /// Successful creations, explicit stops, or any change in workspace/parameters allocate a new key.
+    /// Scopes idempotency keys strictly to a single uncertain (timed-out) creation attempt,
+    /// isolated by a per-item monotonic generation so late callbacks from stopped/stale runs
+    /// can never restore their retry key or erase a newer attempt's key.
     private final class PendingCreationStore: @unchecked Sendable {
         private let lock = NSLock()
+        private var generationsByItemID: [String: UInt64] = [:]
         private var entriesByItemID: [String: (fingerprint: CreationFingerprint, key: String)] = [:]
 
-        func resolveKey(for fingerprint: CreationFingerprint) -> String {
+        func begin(for fingerprint: CreationFingerprint) -> (key: String, generation: UInt64) {
             lock.withLock {
+                let nextGen = (generationsByItemID[fingerprint.itemID] ?? 0) &+ 1
+                generationsByItemID[fingerprint.itemID] = nextGen
                 if let existing = entriesByItemID[fingerprint.itemID],
                    existing.fingerprint == fingerprint {
-                    return existing.key
+                    return (existing.key, nextGen)
                 }
-                entriesByItemID.removeValue(forKey: fingerprint.itemID)
-                return UUID().uuidString
+                _ = entriesByItemID.removeValue(forKey: fingerprint.itemID)
+                return (UUID().uuidString, nextGen)
             }
         }
 
-        func rememberTimedOut(key: String, for fingerprint: CreationFingerprint) {
+        func rememberTimedOut(key: String, for fingerprint: CreationFingerprint, generation: UInt64) {
             lock.withLock {
+                guard generationsByItemID[fingerprint.itemID] == generation else { return }
                 entriesByItemID[fingerprint.itemID] = (fingerprint, key)
+            }
+        }
+
+        func completeSuccess(itemID: String, generation: UInt64) {
+            lock.withLock {
+                guard generationsByItemID[itemID] == generation else { return }
+                _ = entriesByItemID.removeValue(forKey: itemID)
             }
         }
 
         func clear(itemID: String) {
             lock.withLock {
+                generationsByItemID[itemID] = (generationsByItemID[itemID] ?? 0) &+ 1
                 _ = entriesByItemID.removeValue(forKey: itemID)
             }
         }
@@ -277,7 +290,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             continuityMode: request.plan.continuityMode,
             prompt: prompt
         )
-        let idempotencyKey = pendingCreations.resolveKey(for: fingerprint)
+        let attempt = pendingCreations.begin(for: fingerprint)
 
         onProgress(CoreL10n.string("Creating Aries review session..."))
         let created: (id: String, cwd: String)
@@ -287,11 +300,17 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
                 provider: selectedProvider.id,
                 model: resolvedModel,
                 initialPrompt: prompt,
-                idempotencyKey: idempotencyKey
+                idempotencyKey: attempt.key
             )
-            pendingCreations.clear(itemID: request.item.id)
+            pendingCreations.completeSuccess(itemID: request.item.id, generation: attempt.generation)
         } catch let error as AriesError where error == .timedOut {
-            pendingCreations.rememberTimedOut(key: idempotencyKey, for: fingerprint)
+            if !request.cancellationToken.isCancelled {
+                pendingCreations.rememberTimedOut(
+                    key: attempt.key,
+                    for: fingerprint,
+                    generation: attempt.generation
+                )
+            }
             throw error
         }
 
