@@ -245,9 +245,8 @@ struct TaskDetailView: View {
                 if isAries {
                     let providerID = coordinator.resolvedAriesProviderID(coordinator.settings.ariesProvider)
                     plan.ariesProvider = providerID
-                    let validModels = coordinator.modelsForAries(provider: providerID)
-                    let preferred = coordinator.settings.ariesModel
-                    plan.model = validModels.contains(where: { $0.id == preferred }) ? preferred : "default"
+                    let preferred = coordinator.settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                    plan.model = preferred.isEmpty ? "default" : preferred
                 } else {
                     let defaultAgent = coordinator.settings.lodyConfig.defaultAgentConfig
                     plan.lodyAgentConfig = defaultAgent

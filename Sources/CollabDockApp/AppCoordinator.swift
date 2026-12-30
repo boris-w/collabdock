@@ -2153,33 +2153,51 @@ public final class AppCoordinator {
         systemIntegration.postAutoStartFailureNotification(for: item, message: message, enabled: enabled)
     }
 
+    private static func isStoppableItem(_ item: CollaborationItem) -> Bool {
+        switch item.status {
+        case .preparing, .running, .publishing:
+            return true
+        case .draftReady:
+            switch item.remoteSessionStatus {
+            case .running, .waitingPermission, nil:
+                return true
+            case .completed, .failed:
+                return false
+            }
+        case .pendingConfirmation, .completed, .failed, .dismissed:
+            return false
+        }
+    }
+
     public func cancelRunningItem(id: String) {
-        let itemBeforeCancel = items.first(where: { $0.id == id })
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
+        let itemBeforeCancel = items[idx]
+        // Guard against stale Stop notifications: never erase finished reviews or reopen archived cards.
+        guard Self.isStoppableItem(itemBeforeCancel) else { return }
+
         lodyMonitorTasks[id]?.cancel()
         lodyMonitorTasks.removeValue(forKey: id)
         runRegistry.cancel(itemID: id)
-        if let idx = items.firstIndex(where: { $0.id == id }) {
-            items[idx].status = .pendingConfirmation
-            items[idx].progressMessage = nil
-            items[idx].errorMessage = nil
-            items[idx].remoteSessionStatus = nil
-            items[idx].sessionHandle = nil
-            items[idx].sessionID = nil
-            items[idx].executionOutput = nil
-            items[idx].wasAutoStarted = false
-            let updated = items[idx]
-            if !isPreviewMode && !id.hasPrefix("demo-") {
-                Task {
-                    await self.persistItem(updated)
-                    if let itemBeforeCancel, itemBeforeCancel.startReaction != nil {
-                        await self.removeStartReactionIfNeeded(for: itemBeforeCancel)
-                    }
+        ariesBackend.clearPendingCreation(forItemID: id)
+
+        items[idx].status = .pendingConfirmation
+        items[idx].progressMessage = nil
+        items[idx].errorMessage = nil
+        items[idx].remoteSessionStatus = nil
+        items[idx].sessionHandle = nil
+        items[idx].sessionID = nil
+        items[idx].executionOutput = nil
+        items[idx].wasAutoStarted = false
+        let updated = items[idx]
+        if !isPreviewMode && !id.hasPrefix("demo-") {
+            Task {
+                await self.persistItem(updated)
+                if itemBeforeCancel.startReaction != nil {
+                    await self.removeStartReactionIfNeeded(for: itemBeforeCancel)
                 }
             }
         }
-        if let itemBeforeCancel {
-            cancelRemoteLodyTurnIfNeeded(for: itemBeforeCancel)
-        }
+        cancelRemoteLodyTurnIfNeeded(for: itemBeforeCancel)
     }
 
     /// 停止自动开始的审查并切回「待确认」卡片，便于更换 Lody Agent / 模型 / 模板后重新派发
@@ -2188,6 +2206,7 @@ public final class AppCoordinator {
         lodyMonitorTasks[id]?.cancel()
         lodyMonitorTasks.removeValue(forKey: id)
         runRegistry.cancel(itemID: id)
+        ariesBackend.clearPendingCreation(forItemID: id)
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         items[idx].status = .pendingConfirmation
         items[idx].progressMessage = nil

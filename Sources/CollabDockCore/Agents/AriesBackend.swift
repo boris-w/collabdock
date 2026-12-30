@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Execution backend that dispatches GitHub PR reviews to the local Aries desktop service.
@@ -13,6 +12,49 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
     public let kind: ExecutionBackendKind = .aries
     public let client: AriesClient
     private let runner: any ProcessRunner
+    private let pendingCreations = PendingCreationStore()
+
+    private struct CreationFingerprint: Hashable, Sendable {
+        let itemID: String
+        let reviewRound: Int
+        let headSHA: String
+        let rootPath: String
+        let provider: String
+        let model: String
+        let useIsolatedWorktree: Bool
+        let continuityMode: ReviewContinuityMode
+        let prompt: String
+    }
+
+    /// Scopes idempotency keys strictly to a single uncertain (timed-out) creation attempt.
+    /// Successful creations, explicit stops, or any change in workspace/parameters allocate a new key.
+    private final class PendingCreationStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entriesByItemID: [String: (fingerprint: CreationFingerprint, key: String)] = [:]
+
+        func resolveKey(for fingerprint: CreationFingerprint) -> String {
+            lock.withLock {
+                if let existing = entriesByItemID[fingerprint.itemID],
+                   existing.fingerprint == fingerprint {
+                    return existing.key
+                }
+                entriesByItemID.removeValue(forKey: fingerprint.itemID)
+                return UUID().uuidString
+            }
+        }
+
+        func rememberTimedOut(key: String, for fingerprint: CreationFingerprint) {
+            lock.withLock {
+                entriesByItemID[fingerprint.itemID] = (fingerprint, key)
+            }
+        }
+
+        func clear(itemID: String) {
+            lock.withLock {
+                _ = entriesByItemID.removeValue(forKey: itemID)
+            }
+        }
+    }
 
     public init(
         client: AriesClient = AriesClient(),
@@ -57,9 +99,10 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             timeoutSeconds: 45
         )
         guard fetchResult.succeeded else {
-            let rawDetail = Self.briefGitError(stderr: fetchResult.stderr, stdout: fetchResult.stdout)
-            let safeDetail = Self.sanitizeGitDiagnostic(rawDetail)
-            if Self.looksLikeDNSFailure(rawDetail) {
+            let fullRaw = Self.rawGitError(stderr: fetchResult.stderr, stdout: fetchResult.stdout)
+            // Always redact embedded credentials from the FULL diagnostic BEFORE applying display truncation.
+            let safeDetail = String(Self.sanitizeGitDiagnostic(fullRaw).prefix(240))
+            if Self.looksLikeDNSFailure(fullRaw) {
                 throw WorkspaceError.fetchFailed(
                     CoreL10n.format("DNS resolution failed while fetching PR branch. Check network/VPN and retry. (%@)", safeDetail)
                 )
@@ -223,25 +266,34 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             throw AgentRunnerError.cancelled
         }
 
-        let idempotencyKey = Self.deterministicIdempotencyKey(
+        let fingerprint = CreationFingerprint(
             itemID: request.item.id,
             reviewRound: request.item.reviewRound,
-            headSHA: code.headSHA,
-            provider: selectedProvider.id,
+            headSHA: code.headSHA.lowercased(),
+            rootPath: URL(fileURLWithPath: root).standardizedFileURL.path,
+            provider: selectedProvider.id.lowercased(),
             model: resolvedModel ?? "default",
             useIsolatedWorktree: request.plan.useIsolatedWorktree,
             continuityMode: request.plan.continuityMode,
             prompt: prompt
         )
+        let idempotencyKey = pendingCreations.resolveKey(for: fingerprint)
 
         onProgress(CoreL10n.string("Creating Aries review session..."))
-        let created = try await client.createWorkspace(
-            source: source,
-            provider: selectedProvider.id,
-            model: resolvedModel,
-            initialPrompt: prompt,
-            idempotencyKey: idempotencyKey
-        )
+        let created: (id: String, cwd: String)
+        do {
+            created = try await client.createWorkspace(
+                source: source,
+                provider: selectedProvider.id,
+                model: resolvedModel,
+                initialPrompt: prompt,
+                idempotencyKey: idempotencyKey
+            )
+            pendingCreations.clear(itemID: request.item.id)
+        } catch let error as AriesError where error == .timedOut {
+            pendingCreations.rememberTimedOut(key: idempotencyKey, for: fingerprint)
+            throw error
+        }
 
         if request.cancellationToken.isCancelled {
             try? await client.cancel(created.id)
@@ -267,6 +319,11 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         let sid = handle.sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sid.isEmpty else { return }
         try await client.cancel(sid)
+    }
+
+    /// Clear any pending timed-out creation key for an item when the user explicitly stops/resets it.
+    public func clearPendingCreation(forItemID itemID: String) {
+        pendingCreations.clear(itemID: itemID)
     }
 
     // MARK: - Helpers
@@ -322,7 +379,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         )
     }()
 
-    /// Strip embedded `user[:pass]@` credentials from remote URLs in git stderr/stdout before surfacing or persisting.
+    /// Strip embedded `user[:pass]@` credentials from remote URLs in git stderr/stdout before truncating, surfacing, or persisting.
     static func sanitizeGitDiagnostic(_ raw: String) -> String {
         let range = NSRange(raw.startIndex..<raw.endIndex, in: raw)
         return urlUserInfoRegex.stringByReplacingMatches(
@@ -333,36 +390,9 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         )
     }
 
-    private static func deterministicIdempotencyKey(
-        itemID: String,
-        reviewRound: Int,
-        headSHA: String,
-        provider: String,
-        model: String,
-        useIsolatedWorktree: Bool,
-        continuityMode: ReviewContinuityMode,
-        prompt: String
-    ) -> String {
-        let payload = [
-            "collabdock-aries-v1",
-            itemID,
-            String(reviewRound),
-            headSHA.lowercased(),
-            provider.lowercased(),
-            model,
-            useIsolatedWorktree ? "worktree" : "directory",
-            continuityMode.rawValue,
-            prompt
-        ].joined(separator: "\u{1F}")
-        let digest = SHA256.hash(data: Data(payload.utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return "collabdock-\(hex.prefix(32))"
-    }
-
-    private static func briefGitError(stderr: String, stdout: String) -> String {
+    private static func rawGitError(stderr: String, stdout: String) -> String {
         let candidate = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = candidate.isEmpty ? stdout.trimmingCharacters(in: .whitespacesAndNewlines) : candidate
-        return String(text.prefix(240))
+        return candidate.isEmpty ? stdout.trimmingCharacters(in: .whitespacesAndNewlines) : candidate
     }
 
     private static func looksLikeDNSFailure(_ text: String) -> Bool {
