@@ -172,6 +172,40 @@
         }
       }
     },
+    "Aries is reviewing in the background. Click \"Open Aries\" anytime to view live progress.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries is reviewing in the background. Click \"Open Aries\" anytime to view live progress."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 正在后台审查，可随时点击「打开 Aries」查看实时进度。"
+          }
+        }
+      }
+    },
+    "Aries requires a local Git checkout for this GitHub PR. Choose a local folder or configure repository mapping first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries requires a local Git checkout for this GitHub PR. Choose a local folder or configure repository mapping first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 审查此 GitHub PR 需要本地 Git 仓库目录。请先选择本地目录或在设置中配置仓库映射。"
+          }
+        }
+      }
+    },
     "Chat": {
       "extractionState": "manual",
       "localizations": {
@@ -325,6 +359,23 @@
         }
       }
     },
+    "Creating Aries review session...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creating Aries review session..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在创建 Aries 审查会话..."
+          }
+        }
+      }
+    },
     "Creating isolated read-only Git Worktree...": {
       "extractionState": "manual",
       "localizations": {
@@ -372,6 +423,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "自定义 Webhook / SSE 桥接接入任意团队内部系统（规划扩展）"
+          }
+        }
+      }
+    },
+    "DNS resolution failed while fetching PR branch. Check network/VPN and retry. (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS resolution failed while fetching PR branch. Check network/VPN and retry. (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取 PR 分支时 DNS 解析失败，请检查网络或 VPN 后重试。（%@）"
           }
         }
       }
@@ -478,6 +546,23 @@
         }
       }
     },
+    "Fetching PR commit in local repository...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetching PR commit in local repository..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在本地仓库拉取 PR 提交..."
+          }
+        }
+      }
+    },
     "Follow Agent Default": {
       "extractionState": "manual",
       "localizations": {
@@ -508,6 +593,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "跟随 Agent 默认模式"
+          }
+        }
+      }
+    },
+    "Follow Default Model": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow Default Model"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随默认模型"
           }
         }
       }
@@ -627,6 +729,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Linear Issue 指派与评论触发，输出根因分析与方案（规划扩展）"
+          }
+        }
+      }
+    },
+    "Local Aries service is unavailable. Open Aries desktop and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Aries service is unavailable. Open Aries desktop and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 Aries 服务不可用，请打开 Aries 桌面端后重试。"
           }
         }
       }
@@ -801,6 +920,23 @@
         }
       }
     },
+    "No ready provider or matching model is available in Aries. Sign in to a provider in Aries and refresh.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No ready provider or matching model is available in Aries. Sign in to a provider in Aries and refresh."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 中没有就绪的 Provider 或匹配模型，请先在 Aries 中登录对应 Provider 后刷新。"
+          }
+        }
+      }
+    },
     "Pending Sync": {
       "extractionState": "manual",
       "localizations": {
@@ -865,6 +1001,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在准备项目目录上下文..."
+          }
+        }
+      }
+    },
+    "Received an unexpected response from the local Aries service.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Received an unexpected response from the local Aries service."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 Aries 服务返回了异常响应。"
           }
         }
       }
@@ -954,6 +1107,40 @@
         }
       }
     },
+    "Sending follow-up message to Aries session...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending follow-up message to Aries session..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在向 Aries 会话发送跟进审查消息..."
+          }
+        }
+      }
+    },
+    "Sending round %lld follow-up review to the existing Aries session...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending round %lld follow-up review to the existing Aries session..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在向原 Aries 会话发送第 %lld 轮复审..."
+          }
+        }
+      }
+    },
     "Sending round %lld follow-up review to the existing Lody session...": {
       "extractionState": "manual",
       "localizations": {
@@ -967,6 +1154,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在向原 Lody 会话发送第 %lld 轮复审追问..."
+          }
+        }
+      }
+    },
+    "Sent round %lld follow-up review to the existing Aries session; analyzing in background...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent round %lld follow-up review to the existing Aries session; analyzing in background..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已向原 Aries 会话发送第 %lld 轮复审，正在后台分析..."
           }
         }
       }
@@ -1158,6 +1362,40 @@
         }
       }
     },
+    "The PR head commit changed or does not match the local checkout. Refresh the PR and retry.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The PR head commit changed or does not match the local checkout. Refresh the PR and retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR 最新提交已变更或与本地检出不一致，请刷新 PR 后重试。"
+          }
+        }
+      }
+    },
+    "The local Aries service rejected this request. Check whether the session is still running or archived.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The local Aries service rejected this request. Check whether the session is still running or archived."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 Aries 服务拒绝了该请求，请确认会话是否仍在运行或已归档。"
+          }
+        }
+      }
+    },
     "The previous Lody session could not be restored; started a new Lody session.": {
       "extractionState": "manual",
       "localizations": {
@@ -1307,6 +1545,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "未检测到 git 可执行文件"
+          }
+        }
+      }
+    },
+    "git fetch failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git fetch failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git fetch 失败"
           }
         }
       }

@@ -79,6 +79,7 @@ extension AgentEngine {
         case .codex: return "Codex"
         case .antigravity: return "Antigravity"
         case .lody: return "Lody"
+        case .aries: return "Aries"
         }
     }
 
@@ -88,6 +89,7 @@ extension AgentEngine {
         case .codex: return "Codex"
         case .antigravity: return "Agy"
         case .lody: return "Lody"
+        case .aries: return "Aries"
         }
     }
 
@@ -97,6 +99,7 @@ extension AgentEngine {
         case .codex: return "terminal"
         case .antigravity: return "wand.and.stars"
         case .lody: return "cube.transparent"
+        case .aries: return "sparkles"
         }
     }
 
@@ -106,6 +109,7 @@ extension AgentEngine {
         case .codex: return Color(red: 0.15, green: 0.68, blue: 0.48)
         case .antigravity: return Color(red: 0.33, green: 0.52, blue: 0.96)
         case .lody: return Color(red: 0.58, green: 0.38, blue: 0.96)
+        case .aries: return Color(red: 0.14, green: 0.62, blue: 0.72)
         }
     }
 }

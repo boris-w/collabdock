@@ -102,6 +102,9 @@ public final class AppCoordinator {
     public var availableModelsByEngine: [AgentEngine: [ModelOption]]
     public var lodyCatalog: LodyCatalogSnapshot?
     public var isRefreshingLodyCatalog: Bool = false
+    public var ariesProviders: [AriesProvider] = []
+    public var ariesError: String? = nil
+    public var isCheckingAries: Bool = false
     public var discoveredLocalRepos: [LocalRepoCandidate] = []
     public var usageRuns: [ReviewUsageRun] = []
     public var isSyncingLodyUsage: Bool = false
@@ -115,6 +118,7 @@ public final class AppCoordinator {
     private let detector: any EnvironmentDetecting
     private let connectorFactory: any ConnectorFactory
     private let backendFactory: any ExecutionBackendFactory
+    private let ariesBackend: AriesBackend
     private let systemIntegration: any SystemIntegrating
     private let clock: any ClockProviding
     private let ruleEngine = TriggerRuleEngine()
@@ -163,6 +167,7 @@ public final class AppCoordinator {
         makeDefaultTaskStore: () throws -> any TaskStore = { try SQLiteTaskStore() },
         connectorFactory: (any ConnectorFactory)? = nil,
         backendFactory: any ExecutionBackendFactory = DefaultExecutionBackendFactory(),
+        ariesBackend: AriesBackend = AriesBackend(),
         systemIntegration: (any SystemIntegrating)? = nil,
         clock: any ClockProviding = SystemClock()
     ) {
@@ -172,6 +177,7 @@ public final class AppCoordinator {
         self.detector = detector
         self.connectorFactory = connectorFactory ?? DefaultConnectorFactory(detector: detector)
         self.backendFactory = backendFactory
+        self.ariesBackend = ariesBackend
         self.systemIntegration = systemIntegration ?? SystemIntegrationService.shared
         self.clock = clock
         self.availableModelsByEngine = Dictionary(
@@ -181,6 +187,7 @@ public final class AppCoordinator {
         if previewMode {
             self.settings = AppSettings()
             self.lodyCatalog = Self.makePreviewLodyCatalog()
+            self.ariesProviders = Self.makePreviewAriesProviders()
             self.items = Self.makePreviewItems()
             self.authoredPullRequests = Self.makePreviewAuthoredPullRequests()
             self.usageRuns = Self.makePreviewUsageRuns()
@@ -481,7 +488,7 @@ public final class AppCoordinator {
             : nil
         let effectiveUsage = usage ?? AgentUsageMetrics(
             durationSeconds: durationSeconds,
-            metricKind: engine == .lody ? .pendingSync : .exact
+            metricKind: (engine == .lody || engine == .aries) ? .pendingSync : .exact
         )
         let run = ReviewUsageRun(
             itemID: item.id,
@@ -510,10 +517,19 @@ public final class AppCoordinator {
 
     public func syncPendingLodyUsage() async {
         guard !isPreviewMode, !isSyncingLodyUsage else { return }
-        guard let lodyProbe = environment?.engines[.lody], lodyProbe.isInstalled else { return }
 
+        let lodyProbe = environment?.engines[.lody]
+        let lodyReady = lodyProbe?.isInstalled == true
         let candidates = usageRuns
-            .filter { !$0.id.hasPrefix("demo-usage-") && $0.engine == .lody && $0.syncedAt == nil && ($0.sessionID?.isEmpty == false) }
+            .filter { run in
+                guard !run.id.hasPrefix("demo-usage-"),
+                      run.syncedAt == nil,
+                      run.sessionID?.isEmpty == false else {
+                    return false
+                }
+                if run.engine == .lody { return lodyReady }
+                return run.engine == .aries
+            }
             .sorted { $0.createdAt < $1.createdAt }
             .prefix(10)
         guard !candidates.isEmpty else { return }
@@ -526,13 +542,20 @@ public final class AppCoordinator {
 
         for run in candidates {
             guard let sid = run.sessionID else { continue }
-            if let snap = await detector.fetchLodySessionUsage(
-                lodyProbe: lodyProbe,
-                sessionID: sid,
-                workspace: ws.isEmpty ? nil : ws,
-                resolvedPATH: resolvedPATH
-            ) {
-                guard let idx = usageRuns.firstIndex(where: { $0.id == run.id }) else { continue }
+            let snap: EnvironmentDetector.LodySessionUsageSnapshot?
+            if run.engine == .aries {
+                snap = try? await ariesBackend.client.snapshot(sid)
+            } else if let lodyProbe, lodyReady {
+                snap = await detector.fetchLodySessionUsage(
+                    lodyProbe: lodyProbe,
+                    sessionID: sid,
+                    workspace: ws.isEmpty ? nil : ws,
+                    resolvedPATH: resolvedPATH
+                )
+            } else {
+                snap = nil
+            }
+            if let snap, let idx = usageRuns.firstIndex(where: { $0.id == run.id }) {
                 await applyLodySnapshot(snap, toRunAt: idx)
             }
         }
@@ -735,11 +758,82 @@ public final class AppCoordinator {
         }
         loadGitHubAvatarIfNeeded()
 
-        // Lody 目录探测独立异步执行，不阻塞首屏 GitHub / 本地 CLI 状态就绪
+        // Lody 目录与本地 Aries 就绪 provider 独立异步探测，不阻塞首屏 GitHub / 本地 CLI 状态就绪
         if snapshot.engines[.lody]?.isInstalled == true {
             Task { [weak self] in
                 await self?.refreshLodyCatalog()
             }
+        }
+        if !isPreviewMode {
+            Task { [weak self] in
+                await self?.refreshAriesProviders()
+            }
+        }
+    }
+
+    // MARK: - 本地 Aries 服务就绪 Provider 与动态模型目录
+
+    public func refreshAriesProviders() async {
+        guard !isPreviewMode, !isCheckingAries else { return }
+        isCheckingAries = true
+        defer { isCheckingAries = false }
+
+        do {
+            let providers = try await ariesBackend.client.providers()
+            self.ariesProviders = providers
+            self.ariesError = providers.isEmpty ? AriesError.noProvider.localizedDescription : nil
+        } catch {
+            self.ariesProviders = []
+            self.ariesError = error.localizedDescription
+        }
+    }
+
+    public func resolvedAriesProviderID(_ raw: String? = nil) -> String {
+        let preferred = (raw ?? settings.ariesProvider).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !preferred.isEmpty {
+            if let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(preferred) == .orderedSame }) {
+                return matched.id
+            }
+            if ariesProviders.isEmpty {
+                return preferred
+            }
+        }
+        if let codex = ariesProviders.first(where: { $0.id.caseInsensitiveCompare("codex") == .orderedSame }) {
+            return codex.id
+        }
+        return ariesProviders.first?.id ?? (preferred.isEmpty ? "codex" : preferred)
+    }
+
+    public func ariesProviderDisplayName(for providerID: String) -> String {
+        let trimmed = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Codex" }
+        if let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return matched.name
+        }
+        return trimmed
+    }
+
+    public func modelsForAries(provider providerID: String) -> [ModelOption] {
+        let defaultOption = ModelOption(id: "default", displayName: L("Follow Default Model"))
+        let trimmed = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(trimmed) == .orderedSame }) else {
+            return [defaultOption]
+        }
+        var seen: Set<String> = ["default"]
+        var result: [ModelOption] = [defaultOption]
+        for model in matched.models where seen.insert(model.id).inserted {
+            result.append(model)
+        }
+        return result
+    }
+
+    public func openAriesApp() {
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.aries.app") {
+            NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
+            return
+        }
+        if let url = URL(string: "aries://") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -1413,15 +1507,74 @@ public final class AppCoordinator {
         }
     }
 
-    public func defaultPlan(for item: CollaborationItem) -> ExecutionPlan {
+    public func defaultPlan(
+        for item: CollaborationItem,
+        engine override: AgentEngine? = nil
+    ) -> ExecutionPlan {
+        let isGitHubPR: Bool = {
+            guard item.platform == .github, case .codeChange = item.payload else { return false }
+            return true
+        }()
+        let targetEngine: AgentEngine
+        if let override {
+            targetEngine = (override == .aries) ? .aries : .lody
+        } else if settings.defaultEngine == .aries && isGitHubPR {
+            targetEngine = .aries
+        } else {
+            targetEngine = .lody
+        }
+
         let prev = item.previousReview
         let continuityMode: ReviewContinuityMode
         if let prev {
-            continuityMode = (prev.engine == .lody && prev.canContinueSameSession)
+            continuityMode = prev.canContinue(on: targetEngine, for: item)
                 ? .continueSessionIncremental
                 : .freshSessionIncremental
         } else {
             continuityMode = .freshSessionFull
+        }
+
+        let candidates = presets(for: item)
+        let presetID: String
+        if let hint = item.suggestedPresetID,
+           let matched = settings.presets.first(where: { $0.id == hint || $0.id.contains(hint) }) {
+            presetID = matched.id
+        } else {
+            presetID = candidates.first?.id ?? settings.presets.first?.id ?? "code-review-general"
+        }
+
+        if targetEngine == .aries {
+            let providerID = resolvedAriesProviderID(settings.ariesProvider)
+            let model: String
+            if continuityMode == .continueSessionIncremental, let prev {
+                model = Self.nonDefaultSelector(prev.model) ?? "default"
+            } else {
+                let validModels = modelsForAries(provider: providerID)
+                let preferredModel = settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !preferredModel.isEmpty,
+                   preferredModel != "default",
+                   validModels.contains(where: { $0.id == preferredModel }) {
+                    model = preferredModel
+                } else {
+                    model = "default"
+                }
+            }
+            return ExecutionPlan(
+                engine: .aries,
+                model: model,
+                lodyAgentConfig: nil,
+                effort: settings.defaultEffort,
+                mode: nil,
+                presetID: presetID,
+                launchMode: .nativeBackgroundSession,
+                sandboxPolicy: .readOnly,
+                targetDirectoryOverride: nil,
+                useIsolatedWorktree: settings.ariesWorktree,
+                continuityMode: continuityMode,
+                previousReview: prev,
+                extraInstructions: "",
+                ariesProvider: providerID
+            )
         }
 
         let lodyAgent: String?
@@ -1442,15 +1595,6 @@ public final class AppCoordinator {
                 model = preferredLodyModel(forAgentConfig: defaultAgent)
             }
             mode = preferredLodyMode(forAgentConfig: defaultAgent)
-        }
-
-        let candidates = presets(for: item)
-        let presetID: String
-        if let hint = item.suggestedPresetID,
-           let matched = settings.presets.first(where: { $0.id == hint || $0.id.contains(hint) }) {
-            presetID = matched.id
-        } else {
-            presetID = candidates.first?.id ?? settings.presets.first?.id ?? "code-review-general"
         }
 
         return ExecutionPlan(
@@ -1561,7 +1705,7 @@ public final class AppCoordinator {
         items[idx].completionReason = .manual
         items[idx].progressMessage = nil
         items[idx].errorMessage = nil
-        if items[idx].remoteSessionStatus == .running {
+        if items[idx].remoteSessionStatus == .running || items[idx].remoteSessionStatus == .waitingPermission {
             items[idx].remoteSessionStatus = .completed
         }
         let updated = items[idx]
@@ -1627,10 +1771,11 @@ public final class AppCoordinator {
     }
 
     public func openHandoff(for item: CollaborationItem) {
-        guard let handle = item.sessionHandle, handle.engine == .lody else { return }
+        guard let handle = item.sessionHandle,
+              handle.engine == .lody || handle.engine == .aries else { return }
         systemIntegration.openSessionHandoff(
             handle: handle,
-            lodyWorkspace: resolvedLodyWorkspaceForDeepLink
+            lodyWorkspace: handle.engine == .lody ? resolvedLodyWorkspaceForDeepLink : nil
         )
     }
 
@@ -1744,8 +1889,22 @@ public final class AppCoordinator {
         settings.autoStart.isPaused.toggle()
     }
 
-    /// 设置页只读摘要：展示自动开始审查时采用的默认 Lody Agent 与模型
+    /// 设置页只读摘要：展示自动开始审查时采用的默认审查工具、Agent/Provider 与模型
     public var autoStartDefaultSummary: String {
+        if settings.defaultEngine == .aries {
+            let providerID = resolvedAriesProviderID(settings.ariesProvider)
+            let providerLabel = ariesProviderDisplayName(for: providerID)
+            let modelID = settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modelLabel: String
+            if modelID.isEmpty || modelID == "default" {
+                modelLabel = L("Default Model")
+            } else {
+                modelLabel = modelsForAries(provider: providerID)
+                    .first(where: { $0.id == modelID })?
+                    .displayName ?? modelID
+            }
+            return "Aries · \(providerLabel) · \(modelLabel)"
+        }
         let agentConfig = settings.lodyConfig.defaultAgentConfig
         let agentLabel = lodyAgentConfigDisplayName(for: agentConfig)
         let modelID = preferredLodyModel(forAgentConfig: agentConfig)
@@ -1760,25 +1919,34 @@ public final class AppCoordinator {
         return "\(agentLabel) · \(modelLabel)"
     }
 
-    /// Lody 审查执行管线：工作区路由 → 派发 Lody 后台会话 → 记账 → 加 👀 → 实时追踪状态与上下文用量
+    /// 审查执行管线（支持 Lody 与本地 Aries）：工作区路由 → 派发后台会话 → 记账 → 加 👀 → 实时追踪状态与上下文用量
     @discardableResult
     public func confirmAndRun(itemID: String, plan: ExecutionPlan, autoStarted: Bool = false) -> Task<Void, Never>? {
         guard let idx = items.firstIndex(where: { $0.id == itemID }) else { return nil }
 
         var effectivePlan = plan
-        let wasDirectEnginePlan = effectivePlan.engine != .lody
+        let isAries = (effectivePlan.engine == .aries)
+        let wasDirectEnginePlan = !isAries && effectivePlan.engine != .lody
         if wasDirectEnginePlan {
             effectivePlan.engine = .lody
             effectivePlan.model = "default"
         }
         effectivePlan.launchMode = .nativeBackgroundSession
 
-        let isContinuingSameLody = effectivePlan.continuityMode == .continueSessionIncremental
+        let isContinuingSameLody = !isAries
+            && effectivePlan.continuityMode == .continueSessionIncremental
             && effectivePlan.previousReview?.engine == .lody
             && effectivePlan.previousReview?.canContinueSameSession == true
 
         let activeLodyCfg: String
-        if isContinuingSameLody {
+        if isAries {
+            effectivePlan.lodyAgentConfig = nil
+            effectivePlan.mode = nil
+            if effectivePlan.ariesProvider?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                effectivePlan.ariesProvider = resolvedAriesProviderID(settings.ariesProvider)
+            }
+            activeLodyCfg = ""
+        } else if isContinuingSameLody {
             // 续聊同一个 Lody 会话不能换成默认 agent；未知 agent 保持 nil，绝不回填默认 agent
             activeLodyCfg = effectivePlan.lodyAgentConfig ?? ""
         } else {
@@ -1787,8 +1955,10 @@ public final class AppCoordinator {
             effectivePlan.lodyAgentConfig = resolved
         }
 
-        if !autoStarted {
-            settings.defaultEngine = .lody
+        if !autoStarted && !isAries {
+            if settings.defaultEngine != .aries {
+                settings.defaultEngine = .lody
+            }
             if !isContinuingSameLody {
                 settings.lodyConfig.defaultAgentConfig = activeLodyCfg
                 if !wasDirectEnginePlan {
@@ -1809,7 +1979,7 @@ public final class AppCoordinator {
 
         let ticket = runRegistry.begin(itemID: itemID)
 
-        // 演示条目仍走安全模拟，防止向虚构仓库 `acme/backend` 发起真实 git clone / Lody 派发
+        // 演示条目仍走安全模拟，防止向虚构仓库 `acme/backend` 发起真实 git clone / Lody / Aries 派发
         if isPreviewMode || targetItem.id.hasPrefix("demo-") {
             return runDemoSimulation(ticket: ticket, targetItem: targetItem, plan: effectivePlan)
         }
@@ -1824,6 +1994,7 @@ public final class AppCoordinator {
         let addReaction = settings.markReviewStartWithReaction
         let connectorRules = settings.effectiveRules(for: targetItem.platform)
         let lodyAgentDisplayName: String? = {
+            if isAries { return nil }
             if isContinuingSameLody {
                 guard let selector = Self.nonDefaultSelector(activeLodyCfg) else { return nil }
                 return lodyAgentConfigDisplayName(for: selector)
@@ -1832,7 +2003,7 @@ public final class AppCoordinator {
         }()
 
         let repoNameForResolve = targetItem.payload.linkedRepository
-        if let repoNameForResolve, let explicitDir = effectivePlan.targetDirectoryOverride, !explicitDir.isEmpty {
+        if !isAries, let repoNameForResolve, let explicitDir = effectivePlan.targetDirectoryOverride, !explicitDir.isEmpty {
             setRepositoryDirectoryOverride(repository: repoNameForResolve, path: explicitDir)
         }
         let resolvedDirInfo = resolvedDirectoryInfo(
@@ -1873,10 +2044,12 @@ public final class AppCoordinator {
                 }
                 let envSnapshot = self.environment
 
-                let lodyBackend = self.backendFactory.makeLodyBackend(
-                    config: lodyConfig,
-                    catalog: lodyCatalogSnapshot
-                )
+                let selectedBackend: any ReviewBackend = isAries
+                    ? self.ariesBackend
+                    : self.backendFactory.makeLodyBackend(
+                        config: lodyConfig,
+                        catalog: lodyCatalogSnapshot
+                    )
                 let connectorContext = ConnectorBuildContext(
                     platform: targetItem.platform,
                     rules: connectorRules,
@@ -1884,7 +2057,7 @@ public final class AppCoordinator {
                 )
                 let reactor = self.connectorFactory.makePRReactor(context: connectorContext)
                 let executionService = ReviewExecutionService(
-                    backend: lodyBackend,
+                    backend: selectedBackend,
                     store: store,
                     clock: self.clock,
                     reactor: reactor
@@ -1935,8 +2108,13 @@ public final class AppCoordinator {
                     }
                     selectedTab = .inbox
 
-                    if let sid = handle?.sessionID, !sid.isEmpty {
-                        startMonitoringLodySession(itemID: itemID, sessionID: sid, notifyEnabled: notifyEnabled)
+                    if let handle, !handle.sessionID.isEmpty {
+                        startMonitoringLodySession(
+                            itemID: itemID,
+                            engine: handle.engine,
+                            sessionID: handle.sessionID,
+                            notifyEnabled: notifyEnabled
+                        )
                     }
                 }
             } catch {
@@ -2076,12 +2254,12 @@ public final class AppCoordinator {
 
     private func activeLodyHandleToCancel(for item: CollaborationItem) -> AgentSessionHandle? {
         guard let handle = item.sessionHandle,
-              handle.engine == .lody,
+              handle.engine == .lody || handle.engine == .aries,
               !handle.sessionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
         switch item.remoteSessionStatus {
-        case .running, nil:
+        case .running, .waitingPermission, nil:
             return handle
         case .completed, .failed:
             return nil
@@ -2092,6 +2270,17 @@ public final class AppCoordinator {
         guard let handle = activeLodyHandleToCancel(for: item) else { return }
         let lodyConfig = settings.lodyConfig
         let envSnapshot = environment
+        if handle.engine == .aries {
+            let backend = ariesBackend
+            Task {
+                do {
+                    try await backend.cancelSession(handle, environment: envSnapshot)
+                } catch {
+                    self.lastSystemNotice = L("Failed to cancel Aries session: %@", error.localizedDescription)
+                }
+            }
+            return
+        }
         let canceller = backendFactory.makeSessionCanceller(config: lodyConfig)
         Task {
             do {
@@ -2131,14 +2320,19 @@ public final class AppCoordinator {
         items[idx] = updated
     }
 
-    /// 启动时恢复仍在运行中的 Lody 后台会话状态监听（兼顾升级前未记录 remoteSessionStatus 的进行中卡片）
+    /// 启动时恢复仍在运行中或等待授权的后台会话状态监听（支持 Lody 与 Aries，兼顾升级前未记录 remoteSessionStatus 的进行中卡片）
     private func resumeActiveLodyMonitors() {
         guard !isPreviewMode else { return }
-        for item in items where item.status == .draftReady && item.sessionHandle?.engine == .lody {
+        for item in items where item.status == .draftReady {
+            guard let engine = item.sessionHandle?.engine,
+                  engine == .lody || engine == .aries else { continue }
             guard let sid = item.sessionHandle?.sessionID ?? item.sessionID, !sid.isEmpty else { continue }
-            if item.remoteSessionStatus == nil || item.remoteSessionStatus == .running {
+            if item.remoteSessionStatus == nil
+                || item.remoteSessionStatus == .running
+                || item.remoteSessionStatus == .waitingPermission {
                 startMonitoringLodySession(
                     itemID: item.id,
+                    engine: engine,
                     sessionID: sid,
                     notifyEnabled: settings.notificationsEnabled
                 )
@@ -2146,8 +2340,13 @@ public final class AppCoordinator {
         }
     }
 
-    /// 轻量后台轮询 `lody session show <id> --json`：实时更新卡片「审查中 → 审查完成」并自动回补用量账本
-    private func startMonitoringLodySession(itemID: String, sessionID: String, notifyEnabled: Bool) {
+    /// 轻量后台轮询远端会话状态（Lody CLI / Aries 本地服务）：实时更新「审查中 / 等待授权 / 审查完成 / 异常」并回补用量账本
+    private func startMonitoringLodySession(
+        itemID: String,
+        engine: AgentEngine = .lody,
+        sessionID: String,
+        notifyEnabled: Bool
+    ) {
         guard !isPreviewMode, !itemID.hasPrefix("demo-") else { return }
         lodyMonitorTasks[itemID]?.cancel()
 
@@ -2164,17 +2363,23 @@ public final class AppCoordinator {
                       self.items[currentIdx].status == .draftReady else {
                     return
                 }
-                guard let lodyProbe = self.environment?.engines[.lody], lodyProbe.isInstalled else {
-                    continue
-                }
 
-                let ws = self.settings.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let snap = await self.detector.fetchLodySessionUsage(
-                    lodyProbe: lodyProbe,
-                    sessionID: sessionID,
-                    workspace: ws.isEmpty ? nil : ws,
-                    resolvedPATH: self.environment?.resolvedPATH
-                ) else {
+                let snap: EnvironmentDetector.LodySessionUsageSnapshot?
+                if engine == .aries {
+                    snap = try? await self.ariesBackend.client.snapshot(sessionID)
+                } else {
+                    guard let lodyProbe = self.environment?.engines[.lody], lodyProbe.isInstalled else {
+                        continue
+                    }
+                    let ws = self.settings.lodyConfig.workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+                    snap = await self.detector.fetchLodySessionUsage(
+                        lodyProbe: lodyProbe,
+                        sessionID: sessionID,
+                        workspace: ws.isEmpty ? nil : ws,
+                        resolvedPATH: self.environment?.resolvedPATH
+                    )
+                }
+                guard let snap else {
                     continue
                 }
 
@@ -2184,15 +2389,16 @@ public final class AppCoordinator {
                     return
                 }
 
-                let modelLabel = snap.modelName ?? snap.modelID ?? "Lody"
+                let defaultToolLabel = (engine == .aries) ? "Aries" : "Lody"
+                let modelLabel = snap.modelName ?? snap.modelID ?? defaultToolLabel
                 if snap.isError {
                     var updated = self.items[idx]
                     updated.remoteSessionStatus = .failed
+                    let errorSummary = (engine == .aries)
+                        ? L("Aries background session encountered an error. Click \"Open Aries\" to inspect.")
+                        : L("Lody background session encountered an error. Click \"Open Lody\" to inspect.")
                     updated.executionOutput = .structuredReply(
-                        StructuredReplyResult(
-                            summary: L("Lody background session encountered an error. Click \"Open Lody\" to inspect."),
-                            replyMarkdown: ""
-                        )
+                        StructuredReplyResult(summary: errorSummary, replyMarkdown: "")
                     )
                     if self.items[idx] != updated {
                         self.items[idx] = updated
@@ -2232,10 +2438,30 @@ public final class AppCoordinator {
                     return
                 }
 
+                if snap.statusType == "waiting" {
+                    let waitSummary = (engine == .aries)
+                        ? L("%@ is waiting for permission in Aries. Click \"Open Aries\" to respond.", modelLabel)
+                        : L("%@ is waiting for permission. Click \"Open Lody\" to respond.", modelLabel)
+                    let nextOutput: ExecutionOutput = .structuredReply(
+                        StructuredReplyResult(summary: waitSummary, replyMarkdown: "")
+                    )
+                    if self.items[idx].remoteSessionStatus != .waitingPermission
+                        || self.items[idx].executionOutput != nextOutput {
+                        var updated = self.items[idx]
+                        updated.remoteSessionStatus = .waitingPermission
+                        updated.executionOutput = nextOutput
+                        self.items[idx] = updated
+                        await self.persistItem(updated)
+                    }
+                    continue
+                }
+
                 // 仍在运行中：仅在状态或实时摘要文本发生变化时才写回，避免每 8 秒无变化也触发全列表重绘
                 let liveSummary: String
                 if snap.contextUsedTokens > 0 {
                     liveSummary = L("%@ reviewing in background · Context %@", modelLabel, UsageAggregator.formatCompactTokens(snap.contextUsedTokens))
+                } else if engine == .aries {
+                    liveSummary = L("%@ reviewing in background. Click \"Open Aries\" to view live progress.", modelLabel)
                 } else {
                     liveSummary = L("%@ reviewing in background. Click \"Open Lody\" to view live progress.", modelLabel)
                 }
@@ -2301,7 +2527,7 @@ public final class AppCoordinator {
             )
             updated.estimatedCostUSD = UsageCostEstimator.estimateUSD(
                 model: snap.modelID ?? updated.model,
-                engine: .lody,
+                engine: updated.engine,
                 usage: updated.usage
             )
         }
@@ -2326,7 +2552,7 @@ public final class AppCoordinator {
             .filter { other in
                 other.id != run.id
                     && !other.id.hasPrefix("demo-usage-")
-                    && other.engine == .lody
+                    && other.engine == run.engine
                     && other.sessionID == sessionID
                     && other.syncedAt != nil
                     && other.createdAt < run.createdAt
@@ -2341,8 +2567,14 @@ public final class AppCoordinator {
 
     private func runDemoSimulation(ticket: ExecutionRunTicket, targetItem: CollaborationItem, plan: ExecutionPlan) -> Task<Void, Never> {
         let itemID = ticket.itemID
-        let agentName = lodyAgentConfigDisplayName(for: plan.lodyAgentConfig ?? settings.lodyConfig.defaultAgentConfig)
-        updateProgress(for: ticket, status: .running, message: L("[Demo] Dispatching to Lody (%@)...", agentName))
+        let isAries = (plan.engine == .aries)
+        let label = isAries
+            ? ariesProviderDisplayName(for: plan.ariesProvider ?? settings.ariesProvider)
+            : lodyAgentConfigDisplayName(for: plan.lodyAgentConfig ?? settings.lodyConfig.defaultAgentConfig)
+        let progressText = isAries
+            ? L("[Demo] Dispatching to Aries (%@)...", label)
+            : L("[Demo] Dispatching to Lody (%@)...", label)
+        updateProgress(for: ticket, status: .running, message: progressText)
         return Task {
             defer {
                 self.runRegistry.finish(ticket)
@@ -2355,19 +2587,42 @@ public final class AppCoordinator {
             items[idx].progressMessage = nil
             items[idx].remoteSessionStatus = .completed
             items[idx].sessionHandle = AgentSessionHandle(
-                engine: .lody,
-                sessionID: "demo-session-001",
+                engine: isAries ? .aries : .lody,
+                sessionID: isAries ? "demo-aries-001" : "demo-session-001",
                 workspacePath: FileManager.default.homeDirectoryForCurrentUser.path,
                 launchMode: .nativeBackgroundSession
             )
+            let summaryText = isAries
+                ? L("[Demo] Real GitHub PRs will dispatch a local Aries review session (%@) and track its progress and usage.", label)
+                : L("[Demo] Real GitHub PRs will dispatch a Lody background session (%@) and track its progress and usage.", label)
             items[idx].executionOutput = .structuredReply(
-                StructuredReplyResult(
-                    summary: L("[Demo] Real GitHub PRs will dispatch a Lody background session (%@) and track its progress and usage.", agentName),
-                    replyMarkdown: ""
-                )
+                StructuredReplyResult(summary: summaryText, replyMarkdown: "")
             )
             selectedTab = .inbox
         }
+    }
+
+    private static func makePreviewAriesProviders() -> [AriesProvider] {
+        [
+            AriesProvider(
+                id: "codex",
+                name: "Codex",
+                signedIn: true,
+                models: [
+                    ModelOption(id: "gpt-5.4", displayName: "GPT-5.4"),
+                    ModelOption(id: "gpt-5.3-codex", displayName: "GPT-5.3 Codex")
+                ]
+            ),
+            AriesProvider(
+                id: "claude",
+                name: "Claude Code",
+                signedIn: true,
+                models: [
+                    ModelOption(id: "claude-opus-4-6", displayName: "Claude Opus 4.6"),
+                    ModelOption(id: "claude-sonnet-4-6", displayName: "Claude Sonnet 4.6")
+                ]
+            )
+        ]
     }
 
     private func persistSettings() {

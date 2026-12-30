@@ -67,7 +67,7 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
         center.delegate = self
         let openAction = UNNotificationAction(
             identifier: Self.openLodyActionID,
-            title: L("Open Lody"),
+            title: L("Open Session"),
             options: [.foreground]
         )
         let stopAction = UNNotificationAction(
@@ -381,9 +381,15 @@ public final class SystemIntegrationService: NSObject, UNUserNotificationCenterD
         }
     }
 
-    // MARK: - 一键打开 Lody 会话（Lody Deep Link）
+    // MARK: - 一键打开远端审查会话（Lody / Aries Deep Link）
 
     public func openSessionHandoff(handle: AgentSessionHandle, lodyWorkspace: String?) {
+        if handle.engine == .aries {
+            if let deepLink = AriesClient.link(handle.sessionID) {
+                NSWorkspace.shared.open(deepLink)
+            }
+            return
+        }
         guard handle.engine == .lody else { return }
         let lodyBackend = LodyBackend(config: LodyConfig(workspace: lodyWorkspace ?? ""))
         if let deepLink = lodyBackend.sessionDeepLink(for: handle) {

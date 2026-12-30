@@ -505,7 +505,7 @@ public struct MenuBarContentView: View {
                                 }
                             } : nil,
                             onOpenSource: { openURL(item.deliveryURL ?? item.url) },
-                            onHandoff: item.sessionHandle?.engine == .lody ? { coordinator.openHandoff(for: item) } : nil,
+                            onHandoff: (item.sessionHandle?.engine == .lody || item.sessionHandle?.engine == .aries) ? { coordinator.openHandoff(for: item) } : nil,
                             onMarkCompleted: {
                                 withAnimation(.snappy(duration: 0.18)) {
                                     coordinator.markItemCompleted(id: item.id)
@@ -582,7 +582,7 @@ public struct MenuBarContentView: View {
                             CompletedItemRowView(
                                 item: item,
                                 onOpenSource: { openURL(item.deliveryURL ?? item.url) },
-                                onHandoff: item.sessionHandle?.engine == .lody ? { coordinator.openHandoff(for: item) } : nil,
+                                onHandoff: (item.sessionHandle?.engine == .lody || item.sessionHandle?.engine == .aries) ? { coordinator.openHandoff(for: item) } : nil,
                                 onDelete: {
                                     withAnimation(.snappy(duration: 0.16)) {
                                         coordinator.deleteItem(id: item.id)
@@ -1004,7 +1004,7 @@ private struct RunningTaskBannerView: View {
                     Spacer()
                     CDHoverIconButton(systemImage: "stop.fill", helpText: L("Stop run"), action: onCancel)
                 }
-                Text(item.progressMessage ?? L("Dispatching Lody review session..."))
+                Text(item.progressMessage ?? L("Dispatching review session..."))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -1026,10 +1026,12 @@ private struct DraftResultCardView: View {
     let onDelete: () -> Void
 
     private var badgeSpec: (text: String, color: Color, isRunning: Bool) {
-        if item.sessionHandle?.engine == .lody {
+        if item.sessionHandle?.engine == .lody || item.sessionHandle?.engine == .aries {
             switch item.remoteSessionStatus {
             case .running:
                 return (L("Reviewing"), CDTheme.statusAmber, true)
+            case .waitingPermission:
+                return (L("Needs Permission"), CDTheme.statusAmber, false)
             case .completed:
                 if item.gitHubReviewVerdict == "CHANGES_REQUESTED" {
                     return (L("Awaiting Fix"), CDTheme.statusAmber, false)
@@ -1115,9 +1117,10 @@ private struct DraftResultCardView: View {
                     HStack(spacing: 6) {
                         Spacer()
                         if let onHandoff {
+                            let isAriesSession = item.sessionHandle?.engine == .aries
                             CDPillButton(
-                                title: L("Open Lody"),
-                                systemImage: "cube.transparent",
+                                title: isAriesSession ? L("Open Aries") : L("Open Lody"),
+                                systemImage: isAriesSession ? AgentEngine.aries.symbolName : AgentEngine.lody.symbolName,
                                 action: onHandoff
                             )
                         }
@@ -1205,9 +1208,10 @@ private struct CompletedItemRowView: View {
             HStack(spacing: 2) {
                 if isHovering {
                     if let onHandoff {
+                        let isAriesSession = item.sessionHandle?.engine == .aries
                         CDHoverIconButton(
-                            systemImage: "cube.transparent",
-                            helpText: L("Open Lody session"),
+                            systemImage: isAriesSession ? AgentEngine.aries.symbolName : AgentEngine.lody.symbolName,
+                            helpText: isAriesSession ? L("Open Aries session") : L("Open Lody session"),
                             action: onHandoff
                         )
                     }

@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+- **本机 Aries 桌面端 PR 审查支持**：
+  - `CollabDockCore` 新增 `AriesClient`、`LocalAriesTransport`、`AriesProvider`、`AriesError` 与 `AriesBackend`（抽象 `ReviewBackend` 协议并保留 `ExecutionBackend` 兼容）：通过本机 loopback WebSocket v1（`127.0.0.1` + `~/.aries/service/aries.pid` 与 `local-credential`，绝不记录密钥且拒绝非 loopback 地址）读取就绪 Provider 与动态可选模型，派发及续聊 Aries 会话。
+  - **本地仓库与 Worktree 生命周期**：GitHub PR 审查要求已有本地 Git 仓库，拉取 `+refs/pull/<N>/head:refs/collabdock/pr-<N>` 并严格核验 `headSHA`，绝不改动用户当前分支或工作区；默认使用 Aries 原生隔离 Worktree（`source.kind = "worktree"`、`baseBranch = headSHA`），由 Aries 自身按归档清理策略管理 Worktree 生命周期，也支持单卡或设置切换为直接在项目主目录运行。
+  - **权限与明确错误/回退策略**：派发时不传 `modeId`（绝不请求 bypass/full-access），遵循 Aries 各 Provider 默认权限策略；会话等待用户授权时卡片显示「等待授权 / Needs Permission」并引导打开 Aries。Aries 服务不可用、无就绪 Provider 或缺少本地目录时明确提示并禁用派发，绝不静默改派 Lody，也不静默浅克隆。
+  - **严格续聊规则**：仅在同引擎（`.aries`）、同 `headSHA`、原会话空闲（未归档且无待审批权限）且 Worktree `HEAD` 匹配时通过 `send_agent_message_request` 续聊；新提交或跨引擎复审一律新开增量会话，绝不向 Aries 传入 Lody 会话 ID。
+  - **设置、卡片与全链路集成**：保留 Lody 为默认审查工具，设置页「审查工具」可切换全局默认工具（自动开始审查遵循此设置）并配置 Aries 默认 Provider（默认 Codex）、默认模型与隔离 Worktree；单张 PR 卡片可临时切换 Lody / Aries 而不改动全局默认或 Lody 偏好；支持 `aries://agent/<id>` 一键打开、后台状态轮询、停止取消（`cancel_agent_request`）、重启恢复监听、上下文用量回补与双语界面/截图。
+
 ### Fixed
 - **刷新 Lody 目录时保留上次可用的 Agent、模型和模式**（#37）。同一工作区临时读取失败或 Agent 列表为空时，任务详情仍能显示已缓存的名称和选项。下次读取成功后会更新可用模型。
 - 切换工作区时忽略旧工作区迟到的刷新结果。Lody 确认已移除最后一个本地项目或解绑最后一个仓库后，CollabDock 也会清除相应的缓存。
