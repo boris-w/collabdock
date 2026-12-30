@@ -5,9 +5,15 @@ import Testing
 private actor FakeAries: AriesTransport {
     var replies: [String]
     private(set) var messages: [Data] = []
+    private var onRename: (@Sendable () throws -> Void)?
     init(_ replies: String...) { self.replies = replies }
+    func whenRenaming(_ action: @escaping @Sendable () throws -> Void) { onRename = action }
     func request(_ body: Data) async throws -> Data {
         messages.append(body)
+        if let onRename, let msg = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+           msg["type"] as? String == "update_agent_request" {
+            try onRename()
+        }
         guard !replies.isEmpty else { throw AriesError.invalidResponse }
         return Data(replies.removeFirst().utf8)
     }
@@ -116,7 +122,7 @@ struct AriesBackendTests {
         for prior in [nil, AgentEngine.lody, .aries] {
             let previous = prior.map { PreviousReviewContext(previousItemID: "before", reviewedHeadSHA: String(repeating: "b", count: 40),
                                                             reviewedAt: Date(), engine: $0, sessionID: "old-session") }
-            let rpc = FakeAries(catalog, created)
+            let rpc = FakeAries(catalog, created, #"{"agent":{"id":"agent-1","titleCustom":true}}"#)
             let result = try await service(rpc, git(sha)).execute(request(previous: previous))
             guard case .backgroundDispatched(let card, let handle, let continued, let runs) = result else {
                 Issue.record("Expected dispatch"); return
@@ -128,7 +134,10 @@ struct AriesBackendTests {
             #expect(runs.first?.engine == .aries)
             #expect(runs.first?.continuityMode == (prior == nil ? .freshSessionFull : .freshSessionIncremental))
             #expect(card.dispatchedLodyAgentConfig == nil)
-            let data = try #require(await rpc.messages.last)
+            let messages = await rpc.messages
+            // Aries v1 names the returned agent in a separate RPC after workspace creation.
+            try #require(messages.count == 3)
+            let data = messages[1]
             let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
             #expect(body["type"] as? String == "workspace.create.request")
             let source = try #require(body["source"] as? [String: String])
@@ -141,6 +150,12 @@ struct AriesBackendTests {
             #expect(config["model"] == "model-x")
             #expect((agent["initialPrompt"] as? String)?.contains("review only") == true)
             #expect(!String(decoding:data, as: UTF8.self).contains("old-session"))
+            let rename = try #require(try JSONSerialization.jsonObject(with: messages[2]) as? [String: Any])
+            #expect(rename["type"] as? String == "update_agent_request")
+            #expect(rename["agentId"] as? String == "agent-1")
+            #expect(rename["name"] as? String == "🐱 #1 PR 1")
+            #expect(rename["labels"] as? [String: String] == ["aries.named": "1"])
+            #expect(!String(decoding: messages[2], as: UTF8.self).contains("old-session"))
         }
     }
 
@@ -171,6 +186,7 @@ struct AriesBackendTests {
             Issue.record("Expected continuation"); return
         }
         #expect(continued)
+        #expect(await rpc.messages.count == 2, "Fetch and follow up only. Preserve the existing title.")
         let last = try #require(await rpc.messages.last)
         #expect(String(decoding:last,as:UTF8.self).contains("send_agent_message_request"))
     }
@@ -292,5 +308,53 @@ extension AriesBackendTests {
         let saved = await store.items[input.item.id]
         #expect(saved?.status == .failed)
         #expect(saved?.errorMessage?.contains("example-only") == false)
+    }
+}
+
+extension AriesBackendTests {
+    @Test("A title update timeout must not lose or duplicate an already-running review")
+    func ariesTitleTimeout() async throws {
+        let rpc = FakeAries(catalog, created)
+        await rpc.whenRenaming { throw AriesError.timedOut }
+        let result = try await service(rpc, git(sha)).execute(request())
+        guard case .backgroundDispatched(let card, let handle, _, let runs) = result else {
+            Issue.record("Lost the created Aries session")
+            return
+        }
+        #expect(card.sessionID == "agent-1")
+        #expect(handle?.sessionID == "agent-1")
+        #expect(runs.count == 1)
+        let calls = try await rpc.messages.map { (try JSONSerialization.jsonObject(with: $0) as? [String: Any])?["type"] as? String }
+        #expect(calls == ["get_providers_snapshot_request", "workspace.create.request", "update_agent_request"])
+    }
+
+    @Test("A stop during the title update still cancels the newly created remote agent")
+    func ariesTitleCancellation() async throws {
+        let rpc = FakeAries(catalog, created, "{}", "{}")
+        let input = request()
+        await rpc.whenRenaming { input.ticket.cancel() }
+        let result = try await service(rpc, git(sha)).execute(input)
+        guard case .cancelled = result else {
+            Issue.record("Expected cancellation during the title update")
+            return
+        }
+        let data = try #require(await rpc.messages.last)
+        let stop = try #require(try JSONSerialization.jsonObject(with: data) as? [String: String])
+        #expect(stop == ["type": "cancel_agent_request", "agentId": "agent-1"])
+    }
+
+    @Test("An idempotent create can return an agent that the user has already named", arguments: [
+        #"{"agent":{"id":"agent-1","title":"My notes","titleCustom":true}}"#,
+        #"{"agent":{"id":"agent-1","title":"My notes","labels":{"aries.named":"1"}}}"#
+    ])
+    func ariesTitlePreservesNamedAgent(reply: String) async throws {
+        let rpc = FakeAries(catalog, reply)
+        let outcome = try await service(rpc, git(sha)).execute(request())
+        guard case .backgroundDispatched(_, let handle, _, _) = outcome else {
+            Issue.record("Expected dispatch")
+            return
+        }
+        #expect(handle?.sessionID == "agent-1")
+        #expect(await rpc.messages.count == 2, "Do not overwrite a custom title on a recovered session")
     }
 }

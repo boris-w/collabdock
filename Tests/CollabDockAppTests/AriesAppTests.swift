@@ -5,6 +5,7 @@ import Testing
 
 private actor ReviewServiceStub: AriesTransport, ProcessRunner {
     private(set) var calls: [String] = []
+    private(set) var renamedTitles: [String] = []
     let state: String
     init(state: String = "idle") { self.state = state }
 
@@ -22,6 +23,12 @@ private actor ReviewServiceStub: AriesTransport, ProcessRunner {
             return Data(#"{"entries":[{"provider":"codex","status":"ready","signedIn":true}]}"#.utf8)
         case "workspace.create.request":
             return Data(#"{"agent":{"id":"review-1","cwd":"/Users/dev/code/isolated"}}"#.utf8)
+        case "update_agent_request":
+            guard message?["agentId"] as? String == "review-1", let name = message?["name"] as? String else {
+                throw AriesError.rejected
+            }
+            renamedTitles.append(name)
+            return Data(#"{"agent":{"id":"review-1","titleCustom":true}}"#.utf8)
         case "fetch_agent_request":
             return Data(#"{"agent":{"id":"review-1","status":"\#(state)","model":"example","lastUsage":{"contextWindowUsedTokens":123}}}"#.utf8)
         case "cancel_agent_request":
@@ -354,5 +361,40 @@ extension AriesAppTests {
         let actualCount = await service.creationCount
         #expect(actualCount == 2)
         #expect(app.items.first?.sessionID == "review-2")
+    }
+}
+
+extension AriesAppTests {
+    @Test("Aries and Lody use the same project PR title, including the saved prefix and 120-character cap",
+          arguments: ["", "  🐱  ", " REV\nIEW123456 "], [true, false])
+    func ariesTitleMatchesLody(prefix: String, worktree: Bool) async throws {
+        let rpc = ReviewServiceStub()
+        let settings = AppSettings(defaultEngine: worktree ? .lody : .aries, ariesWorktree: worktree)
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(settings),
+            detector: StaticEnvironment(), taskStore: MemoryTaskStore(), connectorFactory: FakeConnectorFactory(),
+            ariesBackend: AriesBackend(client: AriesClient(transport: rpc), runner: rpc),
+            systemIntegration: RecordingSystemIntegration())
+        defer { app.stopLifecycle() }
+        app.settings.lodyConfig.sessionTitlePrefix = prefix
+        let base = AppFixtures.prItem(number: 482, sha: sha)
+        let title = "  fix: retain [config.json] " + (worktree ? String(repeating: "👩‍💻", count: 130) : "on save  ")
+        var item = CollaborationItem(id: base.id, platform: base.platform, itemKind: base.itemKind, scope: base.scope,
+            externalRef: base.externalRef, title: title, url: base.url, author: base.author, triggeredBy: base.triggeredBy,
+            triggerKind: base.triggerKind, payload: base.payload)
+        if worktree {
+            item.previousReview = PreviousReviewContext(previousItemID: "previous", reviewedHeadSHA: sha,
+                reviewedAt: Date(), engine: .lody, sessionID: "old-session")
+            item.reviewRound = 4
+        }
+        app.items = [item]
+        var plan = app.defaultPlan(for: item, engine: .aries)
+        plan.targetDirectoryOverride = "/Users/dev/code/backend"
+        await app.confirmAndRun(itemID: item.id, plan: plan, autoStarted: !worktree)?.value
+        let lodyTitle = LodyBackend(config: LodyConfig(sessionTitlePrefix: prefix))
+            .formatSessionTitle(for: item, hasDedicatedProject: true)
+        #expect(await rpc.renamedTitles == [String(lodyTitle.prefix(120))])
+        #expect(app.items.first?.sessionID == "review-1")
+        #expect(app.settings.lodyConfig.sessionTitlePrefix == prefix)
+        #expect(app.settings.defaultEngine == settings.defaultEngine)
     }
 }

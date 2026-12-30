@@ -2136,7 +2136,7 @@ public final class AppCoordinator {
                 let envSnapshot = self.environment
 
                 let selectedBackend: any ReviewBackend = isAries
-                    ? self.ariesBackend
+                    ? self.ariesBackend.withSessionTitlePrefix(lodyConfig.sessionTitlePrefix)
                     : self.backendFactory.makeLodyBackend(
                         config: lodyConfig,
                         catalog: lodyCatalogSnapshot

@@ -6190,19 +6190,19 @@
         }
       }
     },
-    "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix.": {
+    "Lody and Aries share this prefix for new PR sessions. Use up to 8 characters or leave it blank.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix."
+            "value": "Lody and Aries share this prefix for new PR sessions. Use up to 8 characters or leave it blank."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示在 Lody 侧边栏新建 PR 审查会话标题开头（最多 8 个字符），留空表示不加前缀。"
+            "value": "Lody 和 Aries 新建的 PR 审查会话共用此前缀，最多 8 个字符。留空表示不加前缀。"
           }
         }
       }

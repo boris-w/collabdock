@@ -13,6 +13,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
     public let client: AriesClient
     private let runner: any ProcessRunner
     private let pendingCreations = PendingCreationStore()
+    private var sessionTitlePrefix = LodyConfig.defaultSessionTitlePrefix
 
     private struct CreationFingerprint: Hashable, Sendable {
         let itemID: String
@@ -76,6 +77,13 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
     ) {
         self.client = client
         self.runner = runner
+    }
+
+    /// Snapshot this dispatch's preference while sharing the pending creation store across retries.
+    package func withSessionTitlePrefix(_ prefix: String) -> Self {
+        var copy = self
+        copy.sessionTitlePrefix = prefix
+        return copy
     }
 
     public func prepareWorkspace(
@@ -310,7 +318,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         let attempt = pendingCreations.begin(for: fingerprint)
 
         onProgress(CoreL10n.string("Creating Aries review session..."))
-        let created: (id: String, cwd: String)
+        let created: AriesClient.CreatedAgent
         do {
             created = try await client.createWorkspace(
                 source: source,
@@ -330,6 +338,17 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
                 )
             }
             throw error
+        }
+
+        // An idempotent retry can return an agent the user has already named.
+        // Dispatch succeeded, so a rename failure must never trigger a creation retry.
+        if !created.hasCustomTitle && !request.cancellationToken.isCancelled {
+            let title = AgentSessionRunner.formatLodySessionTitle(
+                item: request.item,
+                hasDedicatedProject: true,
+                prefix: sessionTitlePrefix
+            )
+            try? await client.renameAgent(agentID: created.id, name: String(title.prefix(120)))
         }
 
         if request.cancellationToken.isCancelled {
