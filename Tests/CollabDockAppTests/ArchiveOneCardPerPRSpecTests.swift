@@ -18,6 +18,7 @@ struct ArchiveOneCardPerPRSpecTests {
             detector: StaticEnvironment(),
             taskStore: store,
             connectorFactory: FakeConnectorFactory(),
+            ariesBackend: .offlineForTesting,
             systemIntegration: RecordingSystemIntegration(),
             clock: FixedClock()
         )

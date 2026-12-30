@@ -142,6 +142,7 @@ struct LodyCatalogRefreshAppSpecTests {
             taskStore: MemoryTaskStore(),
             connectorFactory: FakeConnectorFactory(),
             backendFactory: QueueBackendFactory([ScriptedBackend()]),
+            ariesBackend: .offlineForTesting,
             systemIntegration: RecordingSystemIntegration(),
             clock: FixedClock()
         )

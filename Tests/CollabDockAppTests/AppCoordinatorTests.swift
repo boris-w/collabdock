@@ -32,6 +32,7 @@ struct AppCoordinatorTests {
                 taskStore: store,
                 connectorFactory: connectors,
                 backendFactory: QueueBackendFactory(backends),
+                ariesBackend: .offlineForTesting,
                 systemIntegration: system,
                 clock: FixedClock()
             )
@@ -137,6 +138,7 @@ struct AppCoordinatorTests {
             detector: StaticEnvironment(),
             makeDefaultTaskStore: { throw OpenFailure() },
             connectorFactory: connectors,
+            ariesBackend: .offlineForTesting,
             systemIntegration: system,
             clock: FixedClock()
         )

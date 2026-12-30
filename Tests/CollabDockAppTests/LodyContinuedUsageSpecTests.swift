@@ -69,6 +69,7 @@ struct LodyContinuedUsageSpecTests {
             detector: LodyEnvironment(snapshot: snap),
             taskStore: MemoryTaskStore(),
             connectorFactory: FakeConnectorFactory(),
+            ariesBackend: .offlineForTesting,
             systemIntegration: RecordingSystemIntegration(),
             clock: FixedClock(Self.roundTwoAt.addingTimeInterval(600))
         )

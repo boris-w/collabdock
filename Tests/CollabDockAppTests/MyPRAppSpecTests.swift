@@ -36,6 +36,7 @@ struct MyPRAppSpecTests {
             detector: StaticEnvironment(),
             taskStore: store,
             connectorFactory: factory,
+            ariesBackend: .offlineForTesting,
             systemIntegration: system,
             clock: clock
         )
@@ -283,6 +284,7 @@ struct MyPRAppSpecTests {
             detector: StaticEnvironment(),
             taskStore: MemoryTaskStore(),
             connectorFactory: factory,
+            ariesBackend: .offlineForTesting,
             systemIntegration: system,
             clock: MutableClock()
         )

@@ -29,6 +29,7 @@ struct StartReactionLifecycleAppSpecTests {
                 taskStore: store,
                 connectorFactory: connectors,
                 backendFactory: QueueBackendFactory([ScriptedBackend()]),
+                ariesBackend: .offlineForTesting,
                 systemIntegration: RecordingSystemIntegration(),
                 clock: FixedClock()
             )

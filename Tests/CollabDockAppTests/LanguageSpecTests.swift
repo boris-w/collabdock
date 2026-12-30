@@ -19,6 +19,7 @@ struct LanguageSpecTests {
             taskStore: MemoryTaskStore(),
             connectorFactory: connectors,
             backendFactory: QueueBackendFactory([ScriptedBackend()]),
+            ariesBackend: .offlineForTesting,
             systemIntegration: system,
             clock: FixedClock()
         )

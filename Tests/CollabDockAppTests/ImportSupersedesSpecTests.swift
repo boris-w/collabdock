@@ -15,6 +15,7 @@ struct ImportSupersedesSpecTests {
             detector: StaticEnvironment(),
             taskStore: store,
             connectorFactory: FakeConnectorFactory(fetcher: ScriptedFetcher(item: fetched)),
+            ariesBackend: .offlineForTesting,
             systemIntegration: RecordingSystemIntegration(),
             clock: FixedClock()
         )
