@@ -165,3 +165,123 @@ extension AriesAppTests {
         #expect(app.items.first?.sessionHandle == nil)
     }
 }
+
+/// Aries keeps successful creations by idempotency key after cancellation.
+/// A repeated key returns the previous agent without starting another review.
+private actor AriesCreationStub: AriesTransport, ProcessRunner {
+    private var creations: [String: String] = [:]
+    private(set) var canceled: Set<String> = []
+    private var loseFirstReply: Bool
+    var creationCount: Int { creations.count }
+
+    init(loseFirstReply: Bool) {
+        self.loseFirstReply = loseFirstReply
+    }
+
+    func run(executablePath: String, arguments: [String], environment: [String: String],
+             timeoutSeconds: TimeInterval) async -> ProcessOutput {
+        .init(exitCode: 0, stdout: String(repeating: "a", count: 40), stderr: "")
+    }
+
+    func request(_ body: Data) async throws -> Data {
+        guard let request = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            throw AriesError.invalidResponse
+        }
+        switch request["type"] as? String {
+        case "get_providers_snapshot_request":
+            return Data(#"{"entries":[{"provider":"codex","status":"ready","signedIn":true}]}"#.utf8)
+        case "workspace.create.request":
+            guard let key = request["idempotencyKey"] as? String, !key.isEmpty else {
+                throw AriesError.invalidResponse
+            }
+            let id = creations[key] ?? "review-\(creations.count + 1)"
+            creations[key] = id
+            if loseFirstReply {
+                loseFirstReply = false
+                throw AriesError.timedOut
+            }
+            return agent(id)
+        case "cancel_agent_request":
+            guard let id = request["agentId"] as? String else { throw AriesError.invalidResponse }
+            canceled.insert(id)
+            return try JSONSerialization.data(withJSONObject: ["agentId": id])
+        case "fetch_agent_request":
+            guard let id = request["agentId"] as? String else { throw AriesError.invalidResponse }
+            return agent(id)
+        default: throw AriesError.rejected
+        }
+    }
+
+    private func agent(_ id: String) -> Data {
+        let phase = canceled.contains(id) ? "canceled" : "running"
+        let status = canceled.contains(id) ? "idle" : "running"
+        return Data(#"{"agent":{"id":"\#(id)","cwd":"/Users/dev/code/\#(id)","status":"\#(status)","execution":{"phase":"\#(phase)"}}}"#.utf8)
+    }
+}
+
+extension AriesAppTests {
+    enum SecondAction: Sendable, CaseIterable {
+        case retryAfterTimeout, changeDirectoryAfterTimeout, restartAfterStop
+    }
+
+    @Test("Only retrying the same uncertain Aries creation may reuse its agent", arguments: SecondAction.allCases)
+    func ariesCreationLifetime(action: SecondAction) async throws {
+        let service = AriesCreationStub(loseFirstReply: action != .restartAfterStop)
+        let settings = AppSettings(defaultEngine: .aries)
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(settings),
+            detector: StaticEnvironment(), taskStore: MemoryTaskStore(), connectorFactory: FakeConnectorFactory(),
+            ariesBackend: AriesBackend(client: AriesClient(transport: service), runner: service),
+            systemIntegration: RecordingSystemIntegration())
+        defer { app.stopLifecycle() }
+        let item = AppFixtures.prItem(sha: sha)
+        app.items = [item]
+        await app.refreshAriesProviders()
+        var first = app.defaultPlan(for: item)
+        first.targetDirectoryOverride = "/Users/dev/code/backend"
+        await app.confirmAndRun(itemID: item.id, plan: first)?.value
+        #expect(await service.creationCount == 1)
+        if action == .restartAfterStop {
+            #expect(app.items.first?.sessionID == "review-1")
+            app.stopAndReconfigureItem(id: item.id)
+            #expect(await eventually { await service.canceled.contains("review-1") })
+        } else {
+            #expect(app.items.first?.status == .failed)
+            app.retryFailedItem(id: item.id)
+        }
+        let pending = try #require(app.items.first)
+        #expect(pending.status == .pendingConfirmation)
+        var next = app.defaultPlan(for: pending)
+        next.targetDirectoryOverride = action == .changeDirectoryAfterTimeout
+            ? "/Users/dev/code/second-checkout" : first.targetDirectoryOverride
+        await app.confirmAndRun(itemID: item.id, plan: next)?.value
+        let reuse = action == .retryAfterTimeout
+        #expect(await service.creationCount == (reuse ? 1 : 2))
+        #expect(app.items.first?.sessionID == (reuse ? "review-1" : "review-2"))
+        #expect(app.items.first?.remoteSessionStatus == .running)
+    }
+
+    @Test("An old Stop notification cannot erase a finished review or reopen an archived card",
+          arguments: [CollaborationTaskStatus.draftReady, .completed])
+    func ariesStaleNotification(state: CollaborationTaskStatus) async {
+        let system = RecordingSystemIntegration()
+        let rpc = ReviewServiceStub()
+        var item = AppFixtures.prItem(sha: sha, status: state)
+        item.wasAutoStarted = true
+        item.remoteSessionStatus = .completed
+        item.sessionID = "review-1"
+        item.sessionHandle = AgentSessionHandle(engine: .aries, sessionID: "review-1",
+            workspacePath: "/Users/dev/code/isolated", launchMode: .nativeBackgroundSession)
+        item.executionOutput = .structuredReply(.init(summary: "Reviewed", replyMarkdown: ""))
+        let store = MemoryTaskStore(items: [item])
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(),
+            detector: StaticEnvironment(), taskStore: store, connectorFactory: FakeConnectorFactory(),
+            ariesBackend: AriesBackend(client: AriesClient(transport: rpc), runner: rpc),
+            systemIntegration: system)
+        await app.loadPersistedItems()
+        system.onNotificationAction?(item.id, .stop)
+        #expect(app.items.first?.status == state)
+        #expect(app.items.first?.sessionHandle == item.sessionHandle)
+        #expect(app.items.first?.executionOutput == item.executionOutput)
+        #expect(await !rpc.calls.contains("cancel_agent_request"))
+    }
+}

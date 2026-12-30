@@ -269,3 +269,28 @@ extension AriesBackendTests {
         #expect(saved?.errorMessage?.contains("example-only") == false)
     }
 }
+
+extension AriesBackendTests {
+    @Test("Long Git diagnostics must be redacted before applying the display length limit")
+    func ariesLongFetchDiagnostic() async {
+        let runner = FakeProcessRunner()
+        let padding = String(repeating: "x", count: 270)
+        let diagnostic = "fatal: unable to access 'https://alice:example-only-\(padding)@example.invalid/acme/backend.git'"
+        runner.on("git", ["-C", root, "fetch", "--no-tags", "--no-write-fetch-head", "origin",
+                         "+refs/pull/1/head:refs/collabdock/pr-1", "+refs/heads/main:refs/remotes/origin/main"],
+                  stderr: diagnostic, exitCode: 1)
+        let store = InMemoryTaskStore()
+        let backend = AriesBackend(client: AriesClient(transport: FakeAries()), runner: runner)
+        let executor = ReviewExecutionService(backend: backend, store: store)
+        let input = request()
+        do {
+            _ = try await executor.execute(input)
+            Issue.record("Expected a fetch failure")
+        } catch {
+            #expect(!error.localizedDescription.contains("example-only"))
+        }
+        let saved = await store.items[input.item.id]
+        #expect(saved?.status == .failed)
+        #expect(saved?.errorMessage?.contains("example-only") == false)
+    }
+}
