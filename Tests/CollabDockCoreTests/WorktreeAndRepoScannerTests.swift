@@ -220,6 +220,25 @@ struct WorktreeAndRepoScannerTests {
         func cleanup() { try? FileManager.default.removeItem(at: root) }
     }
 
+    @Test("Aries fetches the exact PR ref without altering the current checkout")
+    func ariesRefreshesNewForkCommit() async throws {
+        let sb = try await RefreshSandbox()
+        defer { sb.cleanup() }
+        let before = try await sb.git(["-C", sb.userRepo.path, "rev-parse", "HEAD"])
+        let dirty = sb.userRepo.appendingPathComponent("A.swift")
+        try "local edit".write(to: dirty, atomically: true, encoding: .utf8)
+        let sha = try await sb.authorPushes("let fixed = true", message: "new commit", refs: ["refs/pull/1/head"])
+        #expect(await sb.userHasCommit(sha) == false)
+        let request = WorkspacePreparationRequest(
+            item: Fixtures.prItem(repository: "acme/repo", headSHA: sha),
+            plan: ExecutionPlan(engine: .aries, model: "default"), preferredLocalPath: sb.userRepo.path
+        )
+        _ = try await AriesBackend().prepareWorkspace(for: request) { _ in }
+        #expect(await sb.userHasCommit(sha))
+        #expect(try await sb.git(["-C", sb.userRepo.path, "rev-parse", "HEAD"]) == before)
+        #expect(try String(contentsOf: dirty, encoding: .utf8) == "local edit")
+    }
+
     private enum RefreshError: Error { case git(String, String) }
 
     @Test("Refreshing PR refs brings the author's new commit into the local project without touching the user's checkout")
