@@ -529,6 +529,39 @@ public struct SettingsView: View {
                 Text(L("New PR cards and auto-start reviews use this tool by default. Switching tools on a single PR card does not change your global default."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                let sanitizedPrefix = LodyConfig.sanitizedSessionTitlePrefix(coordinator.settings.lodyConfig.sessionTitlePrefix)
+                let previewTitle = sanitizedPrefix.isEmpty
+                    ? "#4862 ci: run the postgres tests in parallel"
+                    : "\(sanitizedPrefix) #4862 ci: run the postgres tests in parallel"
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        Text(L("Session Title Prefix"))
+                        Spacer()
+                        TextField(
+                            "",
+                            text: $coordinator.settings.lodyConfig.sessionTitlePrefix,
+                            prompt: Text(LodyConfig.defaultSessionTitlePrefix)
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(width: 84)
+                        Text(previewTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
+                            .frame(maxWidth: 230, alignment: .leading)
+                    }
+                    Text(L("Lody and Aries share this prefix for new PR sessions. Use up to 8 characters or leave it blank."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             AriesSettingsSection(coordinator: coordinator)
@@ -606,39 +639,6 @@ public struct SettingsView: View {
                         placeholder: L("Leave empty to use current default workspace"),
                         text: $coordinator.settings.lodyConfig.workspace
                     )
-                }
-
-                let sanitizedPrefix = LodyConfig.sanitizedSessionTitlePrefix(coordinator.settings.lodyConfig.sessionTitlePrefix)
-                let previewTitle = sanitizedPrefix.isEmpty
-                    ? "#4862 ci: run the postgres tests in parallel"
-                    : "\(sanitizedPrefix) #4862 ci: run the postgres tests in parallel"
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 10) {
-                        Text(L("Session Title Prefix"))
-                        Spacer()
-                        TextField(
-                            "",
-                            text: $coordinator.settings.lodyConfig.sessionTitlePrefix,
-                            prompt: Text(LodyConfig.defaultSessionTitlePrefix)
-                        )
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .multilineTextAlignment(.leading)
-                        .frame(width: 84)
-                        Text(previewTitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
-                            .frame(maxWidth: 230, alignment: .leading)
-                    }
-                    Text(L("Shown at the start of new Lody PR session titles in the sidebar (up to 8 characters). Leave empty for no prefix."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
 
                 HStack {

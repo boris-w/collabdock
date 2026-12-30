@@ -223,7 +223,7 @@ public struct TeamPreset: Codable, Hashable, Sendable {
 
 /// Lody.ai 工作区与会话派发配置（关联 REQ-014, ADR-007, ITER-009）
 public struct LodyConfig: Codable, Hashable, Sendable {
-    /// PR 审查 Lody 会话标题的默认前缀（留空表示不加前缀）
+    /// Lody 与 Aries 的 PR 审查会话标题共用的默认前缀（留空表示不加前缀）
     public static let defaultSessionTitlePrefix = "🐱"
 
     /// 目标 Lody Workspace 名称或 ID（留空使用当前默认 Workspace）
@@ -238,7 +238,7 @@ public struct LodyConfig: Codable, Hashable, Sendable {
     public var preferNPXFallback: Bool
     /// 对关联 GitHub 仓库的任务，优先传 `--repo` 交由 Lody 原生隔离 Worktree 管理
     public var useLodyWorktree: Bool
-    /// 新建 PR 审查 Lody 会话标题的自定义前缀（默认 `🐱`，留空表示不加前缀）
+    /// 新建 Lody 与 Aries PR 审查会话共用的标题前缀（默认 `🐱`，留空表示不加前缀）
     public var sessionTitlePrefix: String
 
     public init(

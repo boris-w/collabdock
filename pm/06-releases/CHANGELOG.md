@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **新建 Aries 审查会话与 Lody 使用相同的 PR 标题格式**，例如 `🐱 #482 修复保存时的配置丢失`。两者共用「设置 → 审查工具 → 会话标题前缀」，保留已保存的自定义前缀或空值。续聊和已手动命名的会话保留原标题。改名失败不影响审查跟踪和用量记录。
 - **补齐本机 Aries 审查的模型动态思考强度（Effort）支持**：
   - `AriesClient` 解析 `get_providers_snapshot_request` 中各模型的 `thinkingOptions`（有序 `id`/`label`）、`isDefault` 与 `defaultThinkingOptionId`；`AppSettings` 与 `ExecutionPlan` 新增可选 `ariesEffort`（旧配置平滑解码为 `nil`，不混用 Lody `ReasoningEffort` 枚举）。
   - 派发新 Aries 会话时按目标模型（或默认模型对应明确 `isDefault` 的模型）实时目录严格校验 `ariesEffort`，原样透传为 `agent.config.thinkingOptionId`（未设置时省略以跟随 Aries 默认，且继续保持省略 `modeId`）；不支持或已消失的档位 fail-closed 阻断派发，绝不静默降档或借用其他模型选项；创建超时幂等指纹包含有效档位。

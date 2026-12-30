@@ -57,6 +57,10 @@ public struct LocalAriesTransport: AriesTransport {
         if messageType == "workspace.create.request" {
             return max(defaultTimeout, 120)
         }
+        if messageType == "update_agent_request" {
+            // A cosmetic rename must not hold up tracking a running review.
+            return min(2, max(1, defaultTimeout))
+        }
         return max(1, defaultTimeout)
     }
 
@@ -556,6 +560,12 @@ public struct AriesClient: Sendable {
         ])
     }
 
+    struct CreatedAgent: Sendable {
+        let id: String
+        let cwd: String
+        let hasCustomTitle: Bool
+    }
+
     /// Create a new Aries workspace + agent session with an initial prompt and caller-supplied idempotency key.
     func createWorkspace(
         source: [String: String],
@@ -564,7 +574,7 @@ public struct AriesClient: Sendable {
         thinkingOptionID: String? = nil,
         initialPrompt: String,
         idempotencyKey: String = UUID().uuidString
-    ) async throws -> (id: String, cwd: String) {
+    ) async throws -> CreatedAgent {
         var config: [String: String] = ["provider": provider]
         if let model = model?.trimmingCharacters(in: .whitespacesAndNewlines),
            !model.isEmpty,
@@ -591,7 +601,18 @@ public struct AriesClient: Sendable {
             throw AriesError.invalidResponse
         }
         let cwd = (agent["cwd"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return (id: agentID, cwd: cwd)
+        let labels = agent["labels"] as? [String: Any]
+        let hasCustomTitle = (agent["titleCustom"] as? Bool) == true || (labels?["aries.named"] as? String) == "1"
+        return CreatedAgent(id: agentID, cwd: cwd, hasCustomTitle: hasCustomTitle)
+    }
+
+    func renameAgent(agentID: String, name: String) async throws {
+        _ = try await send([
+            "type": "update_agent_request",
+            "agentId": agentID,
+            "name": name,
+            "labels": ["aries.named": "1"]
+        ])
     }
 
     /// Send a follow-up message to an existing idle Aries agent session.
