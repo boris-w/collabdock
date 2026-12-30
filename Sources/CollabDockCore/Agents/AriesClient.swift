@@ -231,23 +231,77 @@ public struct LocalAriesTransport: AriesTransport {
     }
 }
 
+/// Single model-specific thinking / reasoning effort option returned by Aries `get_providers_snapshot_request`
+public struct AriesThinkingOption: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let label: String
+
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+}
+
+/// Model-level capability metadata from Aries `get_providers_snapshot_request`
+public struct AriesModelInfo: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let displayName: String
+    public let isDefault: Bool
+    public let defaultThinkingOptionID: String?
+    public let thinkingOptions: [AriesThinkingOption]
+
+    public init(
+        id: String,
+        displayName: String,
+        isDefault: Bool = false,
+        defaultThinkingOptionID: String? = nil,
+        thinkingOptions: [AriesThinkingOption] = []
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.isDefault = isDefault
+        self.defaultThinkingOptionID = defaultThinkingOptionID
+        self.thinkingOptions = thinkingOptions
+    }
+}
+
 /// Ready provider entry returned by Aries `get_providers_snapshot_request`
 public struct AriesProvider: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
     public let signedIn: Bool
     public let models: [ModelOption]
+    public let modelCatalog: [AriesModelInfo]
 
     public init(
         id: String,
         name: String,
         signedIn: Bool,
-        models: [ModelOption] = []
+        models: [ModelOption] = [],
+        modelCatalog: [AriesModelInfo] = []
     ) {
         self.id = id
         self.name = name
         self.signedIn = signedIn
         self.models = models
+        self.modelCatalog = modelCatalog
+    }
+
+    /// Resolve model metadata for an explicit model ID, or the explicitly flagged `isDefault` model when `modelID` is empty / `"default"`.
+    public func modelInfo(for modelID: String) -> AriesModelInfo? {
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed.lowercased() == "default" {
+            return modelCatalog.first(where: { $0.isDefault })
+        }
+        return modelCatalog.first(where: { $0.id == trimmed })
+    }
+
+    public func thinkingOptions(for modelID: String) -> [AriesThinkingOption] {
+        modelInfo(for: modelID)?.thinkingOptions ?? []
+    }
+
+    public func defaultThinkingOptionID(for modelID: String) -> String? {
+        modelInfo(for: modelID)?.defaultThinkingOptionID
     }
 }
 
@@ -304,6 +358,7 @@ public struct AriesClient: Sendable {
             let signedIn = (entry["signedIn"] as? Bool) ?? false
 
             var models: [ModelOption] = []
+            var modelCatalog: [AriesModelInfo] = []
             var seenModelIDs: Set<String> = []
             if let rawModels = entry["models"] as? [[String: Any]] {
                 for item in rawModels {
@@ -314,10 +369,35 @@ public struct AriesClient: Sendable {
                         continue
                     }
                     let modelLabel = (item["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    models.append(
-                        ModelOption(
+                    let displayModelName = (modelLabel?.isEmpty == false) ? modelLabel! : modelID
+                    let isDefault = (item["isDefault"] as? Bool) ?? false
+                    let rawDefaultThinking = (item["defaultThinkingOptionId"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let defaultThinkingID = (rawDefaultThinking?.isEmpty == false) ? rawDefaultThinking : nil
+
+                    var thinkingOptions: [AriesThinkingOption] = []
+                    var seenThinkingIDs: Set<String> = []
+                    if let rawThinking = item["thinkingOptions"] as? [[String: Any]] {
+                        for opt in rawThinking {
+                            guard let optID = (opt["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  !optID.isEmpty,
+                                  seenThinkingIDs.insert(optID).inserted else {
+                                continue
+                            }
+                            let rawOptLabel = (opt["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let optLabel = (rawOptLabel?.isEmpty == false) ? rawOptLabel! : optID
+                            thinkingOptions.append(AriesThinkingOption(id: optID, label: optLabel))
+                        }
+                    }
+
+                    models.append(ModelOption(id: modelID, displayName: displayModelName))
+                    modelCatalog.append(
+                        AriesModelInfo(
                             id: modelID,
-                            displayName: (modelLabel?.isEmpty == false) ? modelLabel! : modelID
+                            displayName: displayModelName,
+                            isDefault: isDefault,
+                            defaultThinkingOptionID: defaultThinkingID,
+                            thinkingOptions: thinkingOptions
                         )
                     )
                 }
@@ -327,7 +407,8 @@ public struct AriesClient: Sendable {
                     id: rawID,
                     name: displayName,
                     signedIn: signedIn,
-                    models: models
+                    models: models,
+                    modelCatalog: modelCatalog
                 )
             )
         }
@@ -480,6 +561,7 @@ public struct AriesClient: Sendable {
         source: [String: String],
         provider: String,
         model: String?,
+        thinkingOptionID: String? = nil,
         initialPrompt: String,
         idempotencyKey: String = UUID().uuidString
     ) async throws -> (id: String, cwd: String) {
@@ -488,6 +570,10 @@ public struct AriesClient: Sendable {
            !model.isEmpty,
            model.lowercased() != "default" {
             config["model"] = model
+        }
+        if let thinking = thinkingOptionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !thinking.isEmpty {
+            config["thinkingOptionId"] = thinking
         }
         let body: [String: Any] = [
             "type": "workspace.create.request",

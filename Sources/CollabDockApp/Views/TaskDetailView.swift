@@ -52,6 +52,41 @@ struct TaskDetailView: View {
             ?? ModelOption(id: plan.model, displayName: plan.model)
     }
 
+    private var ariesThinkingOptions: [AriesThinkingOption] {
+        coordinator.ariesThinkingOptions(provider: ariesProviderID, model: plan.model)
+    }
+
+    private var ariesEffortValue: String? {
+        let trimmed = plan.ariesEffort?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed?.isEmpty == false) ? trimmed : nil
+    }
+
+    private var ariesEffortDisplayLabel: String {
+        coordinator.ariesThinkingOptionDisplayName(
+            provider: ariesProviderID,
+            model: plan.model,
+            effort: ariesEffortValue
+        )
+    }
+
+    private var ariesFollowDefaultEffortLabel: String {
+        if let defaultLabel = coordinator.ariesDefaultThinkingOptionLabel(provider: ariesProviderID, model: plan.model) {
+            return L("Follow Default (%@)", defaultLabel)
+        }
+        return L("Follow Aries Default")
+    }
+
+    private var isAriesEffortOnlyUnavailable: Bool {
+        guard isAries, !isContinuingExistingAriesSession, !coordinator.isCheckingAries else {
+            return false
+        }
+        return coordinator.isAriesEffortOnlyUnavailable(
+            provider: ariesProviderID,
+            model: plan.model,
+            effort: ariesEffortValue
+        )
+    }
+
     private var ariesNeedsLocalFolder: Bool {
         isAries && !isContinuingExistingAriesSession && resolvedDirectory.path == nil
     }
@@ -63,7 +98,11 @@ struct TaskDetailView: View {
         if coordinator.ariesProviders.isEmpty || coordinator.ariesError != nil {
             return true
         }
-        return !coordinator.isAriesSelectionAvailable(provider: ariesProviderID, model: plan.model)
+        return !coordinator.isAriesSelectionAvailable(
+            provider: ariesProviderID,
+            model: plan.model,
+            effort: ariesEffortValue
+        )
     }
 
     private var ariesUnavailableMessage: String {
@@ -72,6 +111,9 @@ struct TaskDetailView: View {
         }
         if coordinator.ariesProviders.isEmpty {
             return AriesError.unavailable.localizedDescription
+        }
+        if isAriesEffortOnlyUnavailable, let effort = ariesEffortValue {
+            return L("Selected Aries effort \"%@\" is unavailable for this model. Switch to Follow Default or pick another effort.", effort)
         }
         return AriesError.noProvider.localizedDescription
     }
@@ -239,6 +281,7 @@ struct TaskDetailView: View {
                 let continued = coordinator.defaultPlan(for: item, engine: plan.engine)
                 plan.lodyAgentConfig = continued.lodyAgentConfig
                 plan.ariesProvider = continued.ariesProvider
+                plan.ariesEffort = continued.ariesEffort
                 plan.model = continued.model
                 plan.mode = continued.mode
             } else if !willContinue && wasContinuing {
@@ -247,6 +290,8 @@ struct TaskDetailView: View {
                     plan.ariesProvider = providerID
                     let preferred = coordinator.settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
                     plan.model = preferred.isEmpty ? "default" : preferred
+                    let savedEffort = coordinator.settings.ariesEffort?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    plan.ariesEffort = (savedEffort?.isEmpty == false) ? savedEffort : nil
                 } else {
                     let defaultAgent = coordinator.settings.lodyConfig.defaultAgentConfig
                     plan.lodyAgentConfig = defaultAgent
@@ -288,6 +333,8 @@ struct TaskDetailView: View {
                             AriesUnavailableBanner(
                                 message: ariesUnavailableMessage,
                                 isChecking: coordinator.isCheckingAries,
+                                recoveryActionTitle: isAriesEffortOnlyUnavailable ? L("Use Aries Default") : nil,
+                                onRecoveryAction: isAriesEffortOnlyUnavailable ? { plan.ariesEffort = nil } : nil,
                                 onOpenAries: { coordinator.openAriesApp() },
                                 onRetry: { Task { await coordinator.refreshAriesProviders() } }
                             )
@@ -685,6 +732,11 @@ struct TaskDetailView: View {
                                         if !validModels.contains(where: { $0.id == plan.model }) {
                                             plan.model = "default"
                                         }
+                                        if let eff = ariesEffortValue,
+                                           !coordinator.ariesThinkingOptions(provider: provider.id, model: plan.model)
+                                            .contains(where: { $0.id == eff }) {
+                                            plan.ariesEffort = nil
+                                        }
                                     } label: {
                                         let title = provider.signedIn
                                             ? provider.name
@@ -708,11 +760,49 @@ struct TaskDetailView: View {
                             ForEach(ariesModels) { option in
                                 Button {
                                     plan.model = option.id
+                                    if let eff = ariesEffortValue,
+                                       !coordinator.ariesThinkingOptions(provider: ariesProviderID, model: option.id)
+                                        .contains(where: { $0.id == eff }) {
+                                        plan.ariesEffort = nil
+                                    }
                                 } label: {
                                     if option.id == plan.model {
                                         Label(option.displayName, systemImage: "checkmark")
                                     } else {
                                         Text(option.displayName)
+                                    }
+                                }
+                            }
+                        }
+
+                        if !ariesThinkingOptions.isEmpty || ariesEffortValue != nil {
+                            CDHairlineDivider()
+
+                            inlineMenuRow(
+                                label: L("Effort"),
+                                value: ariesEffortDisplayLabel
+                            ) {
+                                Button {
+                                    plan.ariesEffort = nil
+                                } label: {
+                                    if ariesEffortValue == nil {
+                                        Label(ariesFollowDefaultEffortLabel, systemImage: "checkmark")
+                                    } else {
+                                        Text(ariesFollowDefaultEffortLabel)
+                                    }
+                                }
+                                if !ariesThinkingOptions.isEmpty {
+                                    Divider()
+                                    ForEach(ariesThinkingOptions) { option in
+                                        Button {
+                                            plan.ariesEffort = option.id
+                                        } label: {
+                                            if ariesEffortValue == option.id {
+                                                Label(option.label, systemImage: "checkmark")
+                                            } else {
+                                                Text(option.label)
+                                            }
+                                        }
                                     }
                                 }
                             }

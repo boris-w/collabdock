@@ -490,6 +490,9 @@ public final class AppCoordinator {
             durationSeconds: durationSeconds,
             metricKind: (engine == .lody || engine == .aries) ? .pendingSync : .exact
         )
+        let recordedAriesEffort: String? = (engine == .aries)
+            ? Self.normalizedEffort(plan.ariesEffort)
+            : nil
         let run = ReviewUsageRun(
             itemID: item.id,
             platform: item.platform,
@@ -502,6 +505,7 @@ public final class AppCoordinator {
             lodyAgentName: lodyAgentName,
             model: model,
             effort: effort,
+            ariesEffort: recordedAriesEffort,
             sessionID: sessionID,
             isCouncilSecondary: isCouncilSecondary,
             usage: effectiveUsage,
@@ -803,17 +807,81 @@ public final class AppCoordinator {
         return ariesProviders.first?.id ?? "codex"
     }
 
-    public func isAriesSelectionAvailable(provider providerID: String, model modelID: String) -> Bool {
+    public func ariesThinkingOptions(provider providerID: String, model modelID: String) -> [AriesThinkingOption] {
+        let trimmedProvider = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedProvider.isEmpty,
+              let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(trimmedProvider) == .orderedSame }) else {
+            return []
+        }
+        return matched.thinkingOptions(for: modelID)
+    }
+
+    public func ariesDefaultThinkingOptionLabel(provider providerID: String, model modelID: String) -> String? {
+        let trimmedProvider = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedProvider.isEmpty,
+              let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(trimmedProvider) == .orderedSame }),
+              let defaultID = matched.defaultThinkingOptionID(for: modelID) else {
+            return nil
+        }
+        return matched.thinkingOptions(for: modelID).first(where: { $0.id == defaultID })?.label ?? defaultID
+    }
+
+    public func ariesThinkingOptionDisplayName(
+        provider providerID: String,
+        model modelID: String,
+        effort effortID: String?
+    ) -> String {
+        guard let trimmed = effortID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            if let defaultLabel = ariesDefaultThinkingOptionLabel(provider: providerID, model: modelID) {
+                return L("Follow Default (%@)", defaultLabel)
+            }
+            return L("Follow Aries Default")
+        }
+        if let matched = ariesThinkingOptions(provider: providerID, model: modelID).first(where: { $0.id == trimmed }) {
+            return matched.label
+        }
+        if !ariesProviders.isEmpty {
+            return L("%@ (Unavailable)", trimmed)
+        }
+        return trimmed
+    }
+
+    public func isAriesSelectionAvailable(
+        provider providerID: String,
+        model modelID: String,
+        effort effortID: String? = nil
+    ) -> Bool {
         let trimmedProvider = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedProvider.isEmpty,
               let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(trimmedProvider) == .orderedSame }) else {
             return false
         }
         let trimmedModel = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedModel.isEmpty || trimmedModel.lowercased() == "default" {
-            return true
+        let modelValid = trimmedModel.isEmpty
+            || trimmedModel.lowercased() == "default"
+            || matched.models.contains(where: { $0.id == trimmedModel })
+        guard modelValid else { return false }
+
+        if let trimmedEffort = effortID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedEffort.isEmpty {
+            let targetModelKey = (trimmedModel.isEmpty || trimmedModel.lowercased() == "default") ? "default" : trimmedModel
+            return matched.thinkingOptions(for: targetModelKey).contains(where: { $0.id == trimmedEffort })
         }
-        return matched.models.contains(where: { $0.id == trimmedModel })
+        return true
+    }
+
+    public func isAriesEffortOnlyUnavailable(
+        provider providerID: String,
+        model modelID: String,
+        effort effortID: String?
+    ) -> Bool {
+        guard let trimmedEffort = effortID?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmedEffort.isEmpty else {
+            return false
+        }
+        return isAriesSelectionAvailable(provider: providerID, model: modelID, effort: nil)
+            && !isAriesSelectionAvailable(provider: providerID, model: modelID, effort: trimmedEffort)
     }
 
     public func ariesProviderDisplayName(for providerID: String) -> String {
@@ -1558,11 +1626,14 @@ public final class AppCoordinator {
         if targetEngine == .aries {
             let providerID = resolvedAriesProviderID(settings.ariesProvider)
             let model: String
+            let effortOverride: String?
             if continuityMode == .continueSessionIncremental, let prev {
                 model = Self.nonDefaultSelector(prev.model) ?? "default"
+                effortOverride = nil
             } else {
                 let preferredModel = settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
                 model = preferredModel.isEmpty ? "default" : preferredModel
+                effortOverride = Self.normalizedEffort(settings.ariesEffort)
             }
             return ExecutionPlan(
                 engine: .aries,
@@ -1578,7 +1649,8 @@ public final class AppCoordinator {
                 continuityMode: continuityMode,
                 previousReview: prev,
                 extraInstructions: "",
-                ariesProvider: providerID
+                ariesProvider: providerID,
+                ariesEffort: effortOverride
             )
         }
 
@@ -1662,6 +1734,14 @@ public final class AppCoordinator {
             return (agentConfig: agentSelector, model: byDisplayName.id)
         }
         return (agentConfig: agentSelector, model: "default")
+    }
+
+    private static func normalizedEffort(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
     }
 
     private static func nonDefaultSelector(_ raw: String?) -> String? {
@@ -1907,6 +1987,12 @@ public final class AppCoordinator {
                 modelLabel = modelsForAries(provider: providerID)
                     .first(where: { $0.id == modelID })?
                     .displayName ?? modelID
+            }
+            if let savedEffort = settings.ariesEffort?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !savedEffort.isEmpty {
+                let effortLabel = ariesThinkingOptions(provider: providerID, model: modelID)
+                    .first(where: { $0.id == savedEffort })?.label ?? savedEffort
+                return "Aries · \(providerLabel) · \(modelLabel) · \(effortLabel)"
             }
             return "Aries · \(providerLabel) · \(modelLabel)"
         }
@@ -2647,7 +2733,26 @@ public final class AppCoordinator {
     }
 
     private static func makePreviewAriesProviders() -> [AriesProvider] {
-        [
+        let codexPrimaryOptions: [AriesThinkingOption] = [
+            AriesThinkingOption(id: "low", label: "Low"),
+            AriesThinkingOption(id: "medium", label: "Medium"),
+            AriesThinkingOption(id: "high", label: "High"),
+            AriesThinkingOption(id: "xhigh", label: "XHigh"),
+            AriesThinkingOption(id: "max", label: "Max"),
+            AriesThinkingOption(id: "ultra", label: "Ultra")
+        ]
+        let codexStandardOptions: [AriesThinkingOption] = [
+            AriesThinkingOption(id: "low", label: "Low"),
+            AriesThinkingOption(id: "medium", label: "Medium"),
+            AriesThinkingOption(id: "high", label: "High")
+        ]
+        let claudeOptions: [AriesThinkingOption] = [
+            AriesThinkingOption(id: "low", label: "Low"),
+            AriesThinkingOption(id: "medium", label: "Medium"),
+            AriesThinkingOption(id: "high", label: "High"),
+            AriesThinkingOption(id: "max", label: "Max")
+        ]
+        return [
             AriesProvider(
                 id: "codex",
                 name: "Codex",
@@ -2655,6 +2760,22 @@ public final class AppCoordinator {
                 models: [
                     ModelOption(id: "gpt-5.4", displayName: "GPT-5.4"),
                     ModelOption(id: "gpt-5.3-codex", displayName: "GPT-5.3 Codex")
+                ],
+                modelCatalog: [
+                    AriesModelInfo(
+                        id: "gpt-5.4",
+                        displayName: "GPT-5.4",
+                        isDefault: true,
+                        defaultThinkingOptionID: "high",
+                        thinkingOptions: codexPrimaryOptions
+                    ),
+                    AriesModelInfo(
+                        id: "gpt-5.3-codex",
+                        displayName: "GPT-5.3 Codex",
+                        isDefault: false,
+                        defaultThinkingOptionID: "medium",
+                        thinkingOptions: codexStandardOptions
+                    )
                 ]
             ),
             AriesProvider(
@@ -2664,6 +2785,22 @@ public final class AppCoordinator {
                 models: [
                     ModelOption(id: "claude-opus-4-6", displayName: "Claude Opus 4.6"),
                     ModelOption(id: "claude-sonnet-4-6", displayName: "Claude Sonnet 4.6")
+                ],
+                modelCatalog: [
+                    AriesModelInfo(
+                        id: "claude-opus-4-6",
+                        displayName: "Claude Opus 4.6",
+                        isDefault: true,
+                        defaultThinkingOptionID: "high",
+                        thinkingOptions: claudeOptions
+                    ),
+                    AriesModelInfo(
+                        id: "claude-sonnet-4-6",
+                        displayName: "Claude Sonnet 4.6",
+                        isDefault: false,
+                        defaultThinkingOptionID: "medium",
+                        thinkingOptions: claudeOptions
+                    )
                 ]
             )
         ]

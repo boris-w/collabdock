@@ -126,6 +126,8 @@ public struct ReviewUsageRun: Identifiable, Codable, Hashable, Sendable {
     public var lodyAgentName: String?
     public var model: String
     public let effort: ReasoningEffort
+    /// Aries 显式选择的思考强度 ID（`nil` 表示跟随 Aries 默认；导出 CSV 时不混用 Lody 的 `effort`）
+    public let ariesEffort: String?
     public let sessionID: String?
     public let isCouncilSecondary: Bool
     public var usage: AgentUsageMetrics
@@ -147,6 +149,7 @@ public struct ReviewUsageRun: Identifiable, Codable, Hashable, Sendable {
         lodyAgentName: String? = nil,
         model: String,
         effort: ReasoningEffort,
+        ariesEffort: String? = nil,
         sessionID: String? = nil,
         isCouncilSecondary: Bool = false,
         usage: AgentUsageMetrics,
@@ -167,6 +170,7 @@ public struct ReviewUsageRun: Identifiable, Codable, Hashable, Sendable {
         self.lodyAgentName = lodyAgentName
         self.model = model
         self.effort = effort
+        self.ariesEffort = ariesEffort
         self.sessionID = sessionID
         self.isCouncilSecondary = isCouncilSecondary
         self.usage = usage
@@ -570,6 +574,12 @@ public enum UsageAggregator {
         for r in runs {
             let costVal = String(format: "%.4f", currency.convert(usd: r.estimatedCostUSD))
             let dur = r.usage.durationSeconds.map { String(format: "%.1f", $0) } ?? ""
+            let effortCell: String
+            if r.engine == .aries {
+                effortCell = escapeCSV(r.ariesEffort ?? "")
+            } else {
+                effortCell = escapeCSV(r.effort.rawValue)
+            }
             let row = [
                 iso.string(from: r.createdAt),
                 r.platform.rawValue,
@@ -578,7 +588,7 @@ public enum UsageAggregator {
                 "\(r.reviewRound)",
                 r.engine.rawValue,
                 escapeCSV(r.displayModelKey),
-                r.effort.rawValue,
+                effortCell,
                 r.usage.metricKind.rawValue,
                 "\(r.usage.totalTokens)",
                 "\(r.usage.inputTokens)",
@@ -595,7 +605,7 @@ public enum UsageAggregator {
     }
 
     private static func escapeCSV(_ s: String) -> String {
-        if s.contains(",") || s.contains("\"") || s.contains("\n") {
+        if s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r") {
             return "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\""
         }
         return s

@@ -219,7 +219,8 @@ public struct ReviewExecutionService: Sendable {
         let runRecord = makeUsageRun(
             request: request,
             plan: recordedPlan,
-            result: runResult
+            result: runResult,
+            continuedExistingSession: continuedExistingSession
         )
         try await persist(.upsertUsageRun) { try await store.upsertUsageRun(runRecord) }
         let usageRuns = [runRecord]
@@ -273,13 +274,17 @@ public struct ReviewExecutionService: Sendable {
     private func makeUsageRun(
         request: ReviewExecutionRequest,
         plan: ExecutionPlan,
-        result: AgentRunResult
+        result: AgentRunResult,
+        continuedExistingSession: Bool
     ) -> ReviewUsageRun {
         let now = clock.now
         let effectiveUsage = result.usage ?? AgentUsageMetrics(
             durationSeconds: result.durationSeconds,
             metricKind: .pendingSync
         )
+        let recordedAriesEffort: String? = (plan.engine == .aries && !continuedExistingSession)
+            ? Self.normalizedEffortValue(plan.ariesEffort)
+            : nil
         return ReviewUsageRun(
             itemID: request.item.id,
             platform: request.item.platform,
@@ -292,6 +297,7 @@ public struct ReviewExecutionService: Sendable {
             lodyAgentName: plan.engine == .lody ? request.lodyAgentDisplayName : nil,
             model: plan.model,
             effort: plan.effort,
+            ariesEffort: recordedAriesEffort,
             sessionID: result.sessionHandle?.sessionID,
             isCouncilSecondary: false,
             usage: effectiveUsage,
@@ -299,6 +305,14 @@ public struct ReviewExecutionService: Sendable {
             createdAt: now,
             syncedAt: effectiveUsage.metricKind == .exact ? now : nil
         )
+    }
+
+    private static func normalizedEffortValue(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
     }
 
     private static func normalizedDispatchedValue(_ raw: String?) -> String? {

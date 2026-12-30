@@ -394,6 +394,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var ariesProvider: String
     /// 本地 Aries 审查默认模型 ID（`"default"` 表示跟随 Aries 默认模型）
     public var ariesModel: String
+    /// 本地 Aries 审查默认思考强度 ID（`nil` 表示跟随 Aries 默认，不做覆盖）
+    public var ariesEffort: String?
     /// 本地 Aries 审查是否默认使用 Aries 原生隔离 Worktree（默认 true，不改动用户当前分支）
     public var ariesWorktree: Bool
     public var customExecutablePaths: [String: String]
@@ -427,6 +429,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         lodyConfig: LodyConfig = LodyConfig(),
         ariesProvider: String = "codex",
         ariesModel: String = "default",
+        ariesEffort: String? = nil,
         ariesWorktree: Bool = true,
         customExecutablePaths: [String: String] = [:],
         workspaceSearchRoots: [String] = ["~/work", "~/projects"],
@@ -450,6 +453,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.lodyConfig = lodyConfig
         self.ariesProvider = ariesProvider
         self.ariesModel = ariesModel
+        self.ariesEffort = ariesEffort
         self.ariesWorktree = ariesWorktree
         self.customExecutablePaths = customExecutablePaths
         self.workspaceSearchRoots = workspaceSearchRoots
@@ -467,7 +471,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case pollIntervalSeconds, launchAtLogin, notificationsEnabled, connectors
         case globalTriggerRules, defaultEngine, defaultEffort
-        case lodyConfig, ariesProvider, ariesModel, ariesWorktree
+        case lodyConfig, ariesProvider, ariesModel, ariesEffort, ariesWorktree
         case customExecutablePaths, workspaceSearchRoots, repositoryDirectoryOverrides
         case usageCurrency, developerModeEnabled, autoCompleteApprovedOrClosedPRs
         case autoStart, markReviewStartWithReaction, myPRs
@@ -516,6 +520,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.ariesProvider = (decodedAriesProvider?.isEmpty == false) ? decodedAriesProvider! : fallback.ariesProvider
         let decodedAriesModel = (try? c.decodeIfPresent(String.self, forKey: .ariesModel))?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.ariesModel = (decodedAriesModel?.isEmpty == false) ? decodedAriesModel! : fallback.ariesModel
+        let decodedAriesEffort = (try? c.decodeIfPresent(String.self, forKey: .ariesEffort))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.ariesEffort = (decodedAriesEffort?.isEmpty == false) ? decodedAriesEffort : nil
         self.ariesWorktree = (try? c.decodeIfPresent(Bool.self, forKey: .ariesWorktree)) ?? fallback.ariesWorktree
         self.customExecutablePaths = (try? c.decodeIfPresent([String: String].self, forKey: .customExecutablePaths)) ?? fallback.customExecutablePaths
         self.workspaceSearchRoots = (try? c.decodeIfPresent([String].self, forKey: .workspaceSearchRoots)) ?? fallback.workspaceSearchRoots
