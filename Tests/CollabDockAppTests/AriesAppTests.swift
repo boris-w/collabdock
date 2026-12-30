@@ -285,3 +285,74 @@ extension AriesAppTests {
         #expect(await !rpc.calls.contains("cancel_agent_request"))
     }
 }
+
+/// Hold the first reply until after Stop. Aries may have created the workspace
+/// even when the caller never received its reply.
+private actor DelayedAriesReply: AriesTransport {
+    let service = AriesCreationStub(loseFirstReply: false)
+    let firstTimesOut: Bool
+    private var requestCount = 0
+    private var reply: CheckedContinuation<Void, Never>?
+    var hasPendingReply: Bool { reply != nil }
+
+    init(firstTimesOut: Bool) { self.firstTimesOut = firstTimesOut }
+
+    func release() {
+        reply?.resume()
+        reply = nil
+    }
+
+    func request(_ body: Data) async throws -> Data {
+        let message = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let data = try await service.request(body)
+        guard message?["type"] as? String == "workspace.create.request" else { return data }
+        requestCount += 1
+        switch requestCount {
+        case 1:
+            await withCheckedContinuation { reply = $0 }
+            if firstTimesOut { throw AriesError.timedOut }
+        case 2 where !firstTimesOut:
+            throw AriesError.timedOut
+        default: break
+        }
+        return data
+    }
+}
+
+extension AriesAppTests {
+    @Test("A stopped workspace request cannot restore its retry key or erase the next attempt's key",
+          arguments: [true, false])
+    func ariesLateCreationReply(firstTimesOut: Bool) async throws {
+        let rpc = DelayedAriesReply(firstTimesOut: firstTimesOut)
+        let service = rpc.service
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(AppSettings(defaultEngine: .aries)),
+            detector: StaticEnvironment(), taskStore: MemoryTaskStore(), connectorFactory: FakeConnectorFactory(),
+            ariesBackend: AriesBackend(client: AriesClient(transport: rpc), runner: service),
+            systemIntegration: RecordingSystemIntegration())
+        defer { app.stopLifecycle() }
+        let item = AppFixtures.prItem(sha: sha)
+        app.items = [item]
+        await app.refreshAriesProviders()
+        var plan = app.defaultPlan(for: item)
+        plan.targetDirectoryOverride = "/Users/dev/code/backend"
+        let old = app.confirmAndRun(itemID: item.id, plan: plan)
+        try #require(await eventually { await rpc.hasPendingReply })
+        app.cancelRunningItem(id: item.id)
+        #expect(app.items.first?.status == .pendingConfirmation)
+
+        if !firstTimesOut {
+            // B times out before A's late success. Retrying B must not start C.
+            await app.confirmAndRun(itemID: item.id, plan: plan)?.value
+            #expect(app.items.first?.status == .failed)
+            #expect(await service.creationCount == 2)
+        }
+        await rpc.release()
+        await old?.value
+        if !firstTimesOut { app.retryFailedItem(id: item.id) }
+        // For late timeout of A after Stop, this is a new B, never a retry of A.
+        await app.confirmAndRun(itemID: item.id, plan: plan)?.value
+        let actualCount = await service.creationCount
+        #expect(actualCount == 2)
+        #expect(app.items.first?.sessionID == "review-2")
+    }
+}
