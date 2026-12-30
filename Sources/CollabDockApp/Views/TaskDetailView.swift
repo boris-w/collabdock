@@ -57,7 +57,23 @@ struct TaskDetailView: View {
     }
 
     private var ariesServiceUnavailable: Bool {
-        isAries && !isContinuingExistingAriesSession && !coordinator.isCheckingAries && (coordinator.ariesProviders.isEmpty || coordinator.ariesError != nil)
+        guard isAries, !isContinuingExistingAriesSession, !coordinator.isCheckingAries else {
+            return false
+        }
+        if coordinator.ariesProviders.isEmpty || coordinator.ariesError != nil {
+            return true
+        }
+        return !coordinator.isAriesSelectionAvailable(provider: ariesProviderID, model: plan.model)
+    }
+
+    private var ariesUnavailableMessage: String {
+        if let err = coordinator.ariesError, !err.isEmpty {
+            return err
+        }
+        if coordinator.ariesProviders.isEmpty {
+            return AriesError.unavailable.localizedDescription
+        }
+        return AriesError.noProvider.localizedDescription
     }
 
     private var isPrimaryCTADisabled: Bool {
@@ -269,9 +285,9 @@ struct TaskDetailView: View {
                         }
                     }
                     if isAries && !isAutoStartedActive && !isContinuingExistingAriesSession {
-                        if coordinator.isCheckingAries || coordinator.ariesProviders.isEmpty || coordinator.ariesError != nil {
+                        if coordinator.isCheckingAries || ariesServiceUnavailable {
                             AriesUnavailableBanner(
-                                message: coordinator.ariesError ?? AriesError.unavailable.localizedDescription,
+                                message: ariesUnavailableMessage,
                                 isChecking: coordinator.isCheckingAries,
                                 onOpenAries: { coordinator.openAriesApp() },
                                 onRetry: { Task { await coordinator.refreshAriesProviders() } }
@@ -641,10 +657,11 @@ struct TaskDetailView: View {
                             Button {
                                 selectContinuityMode(mode)
                             } label: {
+                                let label = mode.displayName(for: plan.engine)
                                 if plan.continuityMode == mode {
-                                    Label(mode.displayName, systemImage: "checkmark")
+                                    Label(label, systemImage: "checkmark")
                                 } else {
-                                    Text(mode.displayName)
+                                    Text(label)
                                 }
                             }
                         }

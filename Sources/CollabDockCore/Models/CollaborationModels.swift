@@ -943,6 +943,20 @@ public enum ReviewContinuityMode: String, CaseIterable, Codable, Hashable, Senda
             return CoreL10n.string("Start a new Lody session with your first-review template", language: language)
         }
     }
+
+    public func displayName(for engine: AgentEngine, in language: ResolvedLanguage = CoreL10n.currentLanguage) -> String {
+        guard engine == .aries else {
+            return displayName(in: language)
+        }
+        switch self {
+        case .continueSessionIncremental:
+            return CoreL10n.string("Continue the previous Aries session with your follow-up template (recommended)", language: language)
+        case .freshSessionIncremental:
+            return CoreL10n.string("Start a new Aries session with your follow-up template", language: language)
+        case .freshSessionFull:
+            return CoreL10n.string("Start a new Aries session with your first-review template", language: language)
+        }
+    }
 }
 
 /// 统一协作任务项（替代 GitHub-only 的 ReviewTask）

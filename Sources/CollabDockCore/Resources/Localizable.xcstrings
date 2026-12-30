@@ -308,6 +308,23 @@
         }
       }
     },
+    "Continue the previous Aries session with your follow-up template (recommended)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue the previous Aries session with your follow-up template (recommended)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续聊上一轮 Aries 会话，使用你的复审模板（推荐）"
+          }
+        }
+      }
+    },
     "Continue the previous Lody session with your follow-up template (recommended)": {
       "extractionState": "manual",
       "localizations": {
@@ -1243,6 +1260,40 @@
         }
       }
     },
+    "Start a new Aries session with your first-review template": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a new Aries session with your first-review template"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新开 Aries 会话，使用你的首次审查模板"
+          }
+        }
+      }
+    },
+    "Start a new Aries session with your follow-up template": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a new Aries session with your follow-up template"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新开 Aries 会话，使用你的复审模板"
+          }
+        }
+      }
+    },
     "Start a new Lody session with your first-review template": {
       "extractionState": "manual",
       "localizations": {
@@ -1443,6 +1494,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "工单"
+          }
+        }
+      }
+    },
+    "Timed out waiting for the local Aries service. If Aries is still creating the worktree, retrying reuses the same request without creating a duplicate session.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed out waiting for the local Aries service. If Aries is still creating the worktree, retrying reuses the same request without creating a duplicate session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待本机 Aries 服务响应超时。若 Aries 仍在创建 Worktree，重试将沿用同一幂等请求，不会重复创建会话。"
           }
         }
       }

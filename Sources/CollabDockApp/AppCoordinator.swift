@@ -794,14 +794,26 @@ public final class AppCoordinator {
             if let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(preferred) == .orderedSame }) {
                 return matched.id
             }
-            if ariesProviders.isEmpty {
-                return preferred
-            }
+            // Never silently substitute another provider when the user explicitly configured one.
+            return preferred
         }
         if let codex = ariesProviders.first(where: { $0.id.caseInsensitiveCompare("codex") == .orderedSame }) {
             return codex.id
         }
-        return ariesProviders.first?.id ?? (preferred.isEmpty ? "codex" : preferred)
+        return ariesProviders.first?.id ?? "codex"
+    }
+
+    public func isAriesSelectionAvailable(provider providerID: String, model modelID: String) -> Bool {
+        let trimmedProvider = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedProvider.isEmpty,
+              let matched = ariesProviders.first(where: { $0.id.caseInsensitiveCompare(trimmedProvider) == .orderedSame }) else {
+            return false
+        }
+        let trimmedModel = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedModel.isEmpty || trimmedModel.lowercased() == "default" {
+            return true
+        }
+        return matched.models.contains(where: { $0.id == trimmedModel })
     }
 
     public func ariesProviderDisplayName(for providerID: String) -> String {
@@ -1549,15 +1561,8 @@ public final class AppCoordinator {
             if continuityMode == .continueSessionIncremental, let prev {
                 model = Self.nonDefaultSelector(prev.model) ?? "default"
             } else {
-                let validModels = modelsForAries(provider: providerID)
                 let preferredModel = settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !preferredModel.isEmpty,
-                   preferredModel != "default",
-                   validModels.contains(where: { $0.id == preferredModel }) {
-                    model = preferredModel
-                } else {
-                    model = "default"
-                }
+                model = preferredModel.isEmpty ? "default" : preferredModel
             }
             return ExecutionPlan(
                 engine: .aries,
@@ -2153,12 +2158,27 @@ public final class AppCoordinator {
         lodyMonitorTasks[id]?.cancel()
         lodyMonitorTasks.removeValue(forKey: id)
         runRegistry.cancel(itemID: id)
-        restorePendingOnCancel(itemID: id)
+        if let idx = items.firstIndex(where: { $0.id == id }) {
+            items[idx].status = .pendingConfirmation
+            items[idx].progressMessage = nil
+            items[idx].errorMessage = nil
+            items[idx].remoteSessionStatus = nil
+            items[idx].sessionHandle = nil
+            items[idx].sessionID = nil
+            items[idx].executionOutput = nil
+            items[idx].wasAutoStarted = false
+            let updated = items[idx]
+            if !isPreviewMode && !id.hasPrefix("demo-") {
+                Task {
+                    await self.persistItem(updated)
+                    if let itemBeforeCancel, itemBeforeCancel.startReaction != nil {
+                        await self.removeStartReactionIfNeeded(for: itemBeforeCancel)
+                    }
+                }
+            }
+        }
         if let itemBeforeCancel {
             cancelRemoteLodyTurnIfNeeded(for: itemBeforeCancel)
-            if !isPreviewMode, !itemBeforeCancel.id.hasPrefix("demo-"), itemBeforeCancel.startReaction != nil {
-                Task { await self.removeStartReactionIfNeeded(for: itemBeforeCancel) }
-            }
         }
     }
 
@@ -2391,12 +2411,17 @@ public final class AppCoordinator {
 
                 let defaultToolLabel = (engine == .aries) ? "Aries" : "Lody"
                 let modelLabel = snap.modelName ?? snap.modelID ?? defaultToolLabel
-                if snap.isError {
+                if snap.isError || snap.statusType == "canceled" {
                     var updated = self.items[idx]
                     updated.remoteSessionStatus = .failed
-                    let errorSummary = (engine == .aries)
-                        ? L("Aries background session encountered an error. Click \"Open Aries\" to inspect.")
-                        : L("Lody background session encountered an error. Click \"Open Lody\" to inspect.")
+                    let errorSummary: String
+                    if engine == .aries {
+                        errorSummary = (snap.statusType == "canceled")
+                            ? L("Aries review session was canceled. Click \"Open Aries\" to inspect.")
+                            : L("Aries background session encountered an error. Click \"Open Aries\" to inspect.")
+                    } else {
+                        errorSummary = L("Lody background session encountered an error. Click \"Open Lody\" to inspect.")
+                    }
                     updated.executionOutput = .structuredReply(
                         StructuredReplyResult(summary: errorSummary, replyMarkdown: "")
                     )

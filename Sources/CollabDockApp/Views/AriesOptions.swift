@@ -79,11 +79,8 @@ struct AriesSettingsSection: View {
     private var selectedModelBinding: Binding<String> {
         Binding(
             get: {
-                let current = coordinator.settings.ariesModel
-                if availableModels.contains(where: { $0.id == current }) {
-                    return current
-                }
-                return "default"
+                let current = coordinator.settings.ariesModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                return current.isEmpty ? "default" : current
             },
             set: { coordinator.settings.ariesModel = $0 }
         )
@@ -139,7 +136,15 @@ struct AriesSettingsSection: View {
             }
 
             if !coordinator.ariesProviders.isEmpty {
+                let currentProvider = selectedProviderBinding.wrappedValue
+                let hasCurrentProvider = coordinator.ariesProviders.contains {
+                    $0.id.caseInsensitiveCompare(currentProvider) == .orderedSame
+                }
                 Picker(L("Default Provider"), selection: selectedProviderBinding) {
+                    if !hasCurrentProvider {
+                        Text(L("%@ (Unavailable)", currentProvider)).tag(currentProvider)
+                        Divider()
+                    }
                     ForEach(coordinator.ariesProviders) { provider in
                         let label = provider.signedIn
                             ? provider.name
@@ -157,7 +162,13 @@ struct AriesSettingsSection: View {
                 }
             }
 
+            let currentModel = selectedModelBinding.wrappedValue
+            let hasCurrentModel = availableModels.contains { $0.id == currentModel }
             Picker(L("Default Model"), selection: selectedModelBinding) {
+                if !hasCurrentModel {
+                    Text(L("%@ (Unavailable)", currentModel)).tag(currentModel)
+                    Divider()
+                }
                 ForEach(availableModels) { option in
                     Text(option.displayName).tag(option.id)
                 }

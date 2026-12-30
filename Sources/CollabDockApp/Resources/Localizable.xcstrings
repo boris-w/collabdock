@@ -172,6 +172,23 @@
         }
       }
     },
+    "%@ (Unavailable)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Unavailable)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（不可用）"
+          }
+        }
+      }
+    },
     "%@ approved": {
       "extractionState": "manual",
       "localizations": {
@@ -1018,6 +1035,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用 Aries 审查此 PR 需要本地 Git 仓库目录。可在下方直接选择目录，或在「设置 → 工作区」中绑定映射。"
+          }
+        }
+      }
+    },
+    "Aries review session was canceled. Click \"Open Aries\" to inspect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries review session was canceled. Click \"Open Aries\" to inspect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aries 审查会话已取消，请点击「打开 Aries」查看详情。"
           }
         }
       }

@@ -106,9 +106,15 @@ public struct ReviewExecutionService: Sendable {
 
         switch backend.kind {
         case .aries:
-            plan.engine = .aries
+            guard plan.engine == .aries else {
+                throw AriesError.rejected
+            }
             plan.lodyAgentConfig = nil
         case .lody:
+            // Explicit Aries plans must never silently fall back to Lody.
+            if plan.engine == .aries {
+                throw AriesError.unavailable
+            }
             if plan.engine != .lody {
                 plan.engine = .lody
                 plan.model = "default"

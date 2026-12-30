@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Execution backend that dispatches GitHub PR reviews to the local Aries desktop service.
@@ -56,13 +57,14 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             timeoutSeconds: 45
         )
         guard fetchResult.succeeded else {
-            let detail = Self.briefGitError(stderr: fetchResult.stderr, stdout: fetchResult.stdout)
-            if Self.looksLikeDNSFailure(detail) {
+            let rawDetail = Self.briefGitError(stderr: fetchResult.stderr, stdout: fetchResult.stdout)
+            let safeDetail = Self.sanitizeGitDiagnostic(rawDetail)
+            if Self.looksLikeDNSFailure(rawDetail) {
                 throw WorkspaceError.fetchFailed(
-                    CoreL10n.format("DNS resolution failed while fetching PR branch. Check network/VPN and retry. (%@)", detail)
+                    CoreL10n.format("DNS resolution failed while fetching PR branch. Check network/VPN and retry. (%@)", safeDetail)
                 )
             }
-            throw WorkspaceError.fetchFailed(detail.isEmpty ? CoreL10n.string("git fetch failed") : detail)
+            throw WorkspaceError.fetchFailed(safeDetail.isEmpty ? CoreL10n.string("git fetch failed") : safeDetail)
         }
 
         let revResult = await runner.run(
@@ -119,11 +121,14 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             }
 
             let agent = try await client.fetchAgent(previousSessionID)
-            guard agent.status == "idle", !agent.archived, !agent.hasPendingPermissions else {
+            guard agent.isSettledIdle, !agent.archived else {
                 throw AriesError.rejected
             }
 
-            if request.plan.useIsolatedWorktree, let agentCWD = agent.cwd, !agentCWD.isEmpty {
+            if request.plan.useIsolatedWorktree {
+                guard let agentCWD = agent.cwd, !agentCWD.isEmpty else {
+                    throw AriesError.staleHead
+                }
                 let gitPath = request.environment?.git.executablePath ?? "/usr/bin/git"
                 var env = AgentSessionRunner.sanitizedEnvironment(from: request.environment)
                 env["GIT_TERMINAL_PROMPT"] = "0"
@@ -191,8 +196,8 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         if requestedModel.isEmpty || requestedModel.lowercased() == "default" {
             resolvedModel = nil
         } else {
-            if !selectedProvider.models.isEmpty,
-               !selectedProvider.models.contains(where: { $0.id == requestedModel }) {
+            // An explicit pinned model must exist in the provider's live selectable catalog (even if that catalog is empty).
+            guard selectedProvider.models.contains(where: { $0.id == requestedModel }) else {
                 throw AriesError.noProvider
             }
             resolvedModel = requestedModel
@@ -218,12 +223,24 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             throw AgentRunnerError.cancelled
         }
 
+        let idempotencyKey = Self.deterministicIdempotencyKey(
+            itemID: request.item.id,
+            reviewRound: request.item.reviewRound,
+            headSHA: code.headSHA,
+            provider: selectedProvider.id,
+            model: resolvedModel ?? "default",
+            useIsolatedWorktree: request.plan.useIsolatedWorktree,
+            continuityMode: request.plan.continuityMode,
+            prompt: prompt
+        )
+
         onProgress(CoreL10n.string("Creating Aries review session..."))
         let created = try await client.createWorkspace(
             source: source,
             provider: selectedProvider.id,
             model: resolvedModel,
-            initialPrompt: prompt
+            initialPrompt: prompt,
+            idempotencyKey: idempotencyKey
         )
 
         if request.cancellationToken.isCancelled {
@@ -296,6 +313,50 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
                 return false
             }
         }
+    }
+
+    private static let urlUserInfoRegex: NSRegularExpression = {
+        try! NSRegularExpression(
+            pattern: #"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@'"]+)@"#,
+            options: []
+        )
+    }()
+
+    /// Strip embedded `user[:pass]@` credentials from remote URLs in git stderr/stdout before surfacing or persisting.
+    static func sanitizeGitDiagnostic(_ raw: String) -> String {
+        let range = NSRange(raw.startIndex..<raw.endIndex, in: raw)
+        return urlUserInfoRegex.stringByReplacingMatches(
+            in: raw,
+            options: [],
+            range: range,
+            withTemplate: "$1"
+        )
+    }
+
+    private static func deterministicIdempotencyKey(
+        itemID: String,
+        reviewRound: Int,
+        headSHA: String,
+        provider: String,
+        model: String,
+        useIsolatedWorktree: Bool,
+        continuityMode: ReviewContinuityMode,
+        prompt: String
+    ) -> String {
+        let payload = [
+            "collabdock-aries-v1",
+            itemID,
+            String(reviewRound),
+            headSHA.lowercased(),
+            provider.lowercased(),
+            model,
+            useIsolatedWorktree ? "worktree" : "directory",
+            continuityMode.rawValue,
+            prompt
+        ].joined(separator: "\u{1F}")
+        let digest = SHA256.hash(data: Data(payload.utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return "collabdock-\(hex.prefix(32))"
     }
 
     private static func briefGitError(stderr: String, stdout: String) -> String {

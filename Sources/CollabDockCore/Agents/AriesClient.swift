@@ -8,6 +8,7 @@ public enum AriesError: Error, LocalizedError, Equatable, Sendable {
     case noProvider
     case invalidCheckout
     case staleHead
+    case timedOut
 
     public var errorDescription: String? {
         switch self {
@@ -23,6 +24,8 @@ public enum AriesError: Error, LocalizedError, Equatable, Sendable {
             return CoreL10n.string("Aries requires a local Git checkout for this GitHub PR. Choose a local folder or configure repository mapping first.")
         case .staleHead:
             return CoreL10n.string("The PR head commit changed or does not match the local checkout. Refresh the PR and retry.")
+        case .timedOut:
+            return CoreL10n.string("Timed out waiting for the local Aries service. If Aries is still creating the worktree, retrying reuses the same request without creating a duplicate session.")
         }
     }
 }
@@ -42,12 +45,26 @@ public struct LocalAriesTransport: AriesTransport {
         self.serviceDirectoryURL = home
             .appendingPathComponent(".aries", isDirectory: true)
             .appendingPathComponent("service", isDirectory: true)
-        self.timeoutSeconds = 30
+        self.timeoutSeconds = 40
     }
 
-    init(serviceDirectoryURL: URL, timeoutSeconds: TimeInterval = 30) {
+    init(serviceDirectoryURL: URL, timeoutSeconds: TimeInterval = 40) {
         self.serviceDirectoryURL = serviceDirectoryURL
         self.timeoutSeconds = timeoutSeconds
+    }
+
+    private static func requestTimeout(for messageType: String?, defaultTimeout: TimeInterval) -> TimeInterval {
+        if messageType == "workspace.create.request" {
+            return max(defaultTimeout, 120)
+        }
+        return max(1, defaultTimeout)
+    }
+
+    private final class TimeoutFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var timedOut = false
+        func markTimedOut() { lock.withLock { timedOut = true } }
+        var isTimedOut: Bool { lock.withLock { timedOut } }
     }
 
     /// Strictly validate that the Aries service listen address is `127.0.0.1:<1..65535>` and construct `ws://127.0.0.1:<port>/ws`.
@@ -146,16 +163,22 @@ public struct LocalAriesTransport: AriesTransport {
         let helloText = try Self.serializeText(helloFrame)
         let sessionText = try Self.serializeText(sessionFrame)
 
+        let effectiveTimeout = Self.requestTimeout(
+            for: messageObject["type"] as? String,
+            defaultTimeout: timeoutSeconds
+        )
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = timeoutSeconds
-        config.timeoutIntervalForResource = timeoutSeconds
+        config.timeoutIntervalForRequest = effectiveTimeout
+        config.timeoutIntervalForResource = effectiveTimeout
         let session = URLSession(configuration: config)
         let socket = session.webSocketTask(with: wsURL)
         socket.maximumMessageSize = 8 * 1024 * 1024
         socket.resume()
 
+        let timeoutFlag = TimeoutFlag()
         let timeoutTask = Task {
-            try? await Task.sleep(nanoseconds: UInt64(max(1, timeoutSeconds) * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(effectiveTimeout * 1_000_000_000))
+            timeoutFlag.markTimedOut()
             socket.cancel(with: .goingAway, reason: nil)
         }
         defer {
@@ -169,7 +192,7 @@ public struct LocalAriesTransport: AriesTransport {
                 try await socket.send(.string(helloText))
                 try await socket.send(.string(sessionText))
             } catch {
-                throw AriesError.unavailable
+                throw timeoutFlag.isTimedOut ? AriesError.timedOut : AriesError.unavailable
             }
 
             while true {
@@ -178,7 +201,7 @@ public struct LocalAriesTransport: AriesTransport {
                 do {
                     received = try await socket.receive()
                 } catch {
-                    throw AriesError.unavailable
+                    throw timeoutFlag.isTimedOut ? AriesError.timedOut : AriesError.unavailable
                 }
                 let text: String
                 switch received {
@@ -315,12 +338,51 @@ public struct AriesClient: Sendable {
         let id: String
         let cwd: String?
         let status: String
+        let executionPhase: String?
+        let waitingOnWorkers: Int
+        let pendingInboxCount: Int
         let provider: String?
         let model: String?
         let archived: Bool
         let hasPendingPermissions: Bool
         let contextUsedTokens: Int
         let updatedAt: Date?
+
+        /// Whether this agent has any active or waiting child/inbox/turn work that makes it NOT settled idle.
+        var isWaitingOnWork: Bool {
+            if waitingOnWorkers > 0 || pendingInboxCount > 0 {
+                return true
+            }
+            switch executionPhase {
+            case "planned", "starting", "running", "waiting", "recovering":
+                return true
+            default:
+                return false
+            }
+        }
+
+        var isCanceledOrInterrupted: Bool {
+            executionPhase == "canceled" || executionPhase == "cancelled" || executionPhase == "interrupted"
+        }
+
+        var isFailed: Bool {
+            status == "error" || status == "failed" || executionPhase == "failed"
+        }
+
+        /// True only when the agent is genuinely idle with no pending permissions, no active child workers, and not failed/canceled.
+        var isSettledIdle: Bool {
+            guard status == "idle",
+                  !hasPendingPermissions,
+                  !isFailed,
+                  !isCanceledOrInterrupted,
+                  !isWaitingOnWork else {
+                return false
+            }
+            if let phase = executionPhase {
+                return phase == "idle" || phase == "completed"
+            }
+            return true
+        }
     }
 
     func fetchAgent(_ id: String) async throws -> AgentInfo {
@@ -337,6 +399,13 @@ public struct AriesClient: Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         let status = (rawStatus?.isEmpty == false) ? rawStatus! : "running"
+        let executionObject = agent["execution"] as? [String: Any]
+        let rawPhase = (executionObject?["phase"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let executionPhase = (rawPhase?.isEmpty == false) ? rawPhase : nil
+        let waitingOnWorkers = max(0, Self.parseInt(agent["waitingOnWorkers"]) ?? 0)
+        let pendingInboxCount = max(0, Self.parseInt(agent["pendingInboxCount"]) ?? 0)
         let cwd = (agent["cwd"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let provider = (agent["provider"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawModel = (agent["model"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -357,6 +426,9 @@ public struct AriesClient: Sendable {
             id: returnedID,
             cwd: (cwd?.isEmpty == false) ? cwd : nil,
             status: status,
+            executionPhase: executionPhase,
+            waitingOnWorkers: waitingOnWorkers,
+            pendingInboxCount: pendingInboxCount,
             provider: (provider?.isEmpty == false) ? provider : nil,
             model: model,
             archived: archivedBool || archivedAtPresent,
@@ -369,12 +441,25 @@ public struct AriesClient: Sendable {
     /// Fetch live status and context usage snapshot for an Aries agent session.
     public func snapshot(_ id: String) async throws -> EnvironmentDetector.LodySessionUsageSnapshot {
         let info = try await fetchAgent(id)
-        let effectiveStatus = info.hasPendingPermissions ? "waiting" : info.status
-        let isSettledIdle = !info.hasPendingPermissions && effectiveStatus == "idle"
+        let effectiveStatus: String
+        if info.hasPendingPermissions {
+            effectiveStatus = "waiting"
+        } else if info.isFailed {
+            effectiveStatus = "error"
+        } else if info.isCanceledOrInterrupted {
+            effectiveStatus = "canceled"
+        } else if info.isWaitingOnWork {
+            // Waiting for child workers or pending inbox deliveries is active work, not a human permission prompt.
+            effectiveStatus = "running"
+        } else if info.isSettledIdle {
+            effectiveStatus = "idle"
+        } else {
+            effectiveStatus = info.status
+        }
         return EnvironmentDetector.LodySessionUsageSnapshot(
             sessionID: info.id,
             statusType: effectiveStatus,
-            isSettledIdle: isSettledIdle,
+            isSettledIdle: info.isSettledIdle,
             contextUsedTokens: info.contextUsedTokens,
             modelID: info.model,
             modelName: info.model,
@@ -390,12 +475,13 @@ public struct AriesClient: Sendable {
         ])
     }
 
-    /// Create a new Aries workspace + agent session with an initial prompt.
+    /// Create a new Aries workspace + agent session with an initial prompt and caller-supplied idempotency key.
     func createWorkspace(
         source: [String: String],
         provider: String,
         model: String?,
-        initialPrompt: String
+        initialPrompt: String,
+        idempotencyKey: String = UUID().uuidString
     ) async throws -> (id: String, cwd: String) {
         var config: [String: String] = ["provider": provider]
         if let model = model?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -405,7 +491,7 @@ public struct AriesClient: Sendable {
         }
         let body: [String: Any] = [
             "type": "workspace.create.request",
-            "idempotencyKey": UUID().uuidString,
+            "idempotencyKey": idempotencyKey,
             "source": source,
             "agent": [
                 "config": config,
