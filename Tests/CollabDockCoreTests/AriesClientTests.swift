@@ -232,6 +232,8 @@ struct AriesBackendTests {
         #expect(requests.compactMap { $0["type"] as? String } == ["fetch_agent_request", "send_agent_message_request"])
         #expect(requests.allSatisfy { $0["agentId"] as? String == "agent-1" })
         let text = try #require(requests.last?["text"] as? String)
+        let preview = AgentCommandBuilder().buildPrompt(item: review.item, preset: preset, plan: review.plan)
+        #expect(text == preview)
         for fragment in ["Check the fix at https://github.com/acme/backend/pull/1", "review only",
                          previous.reviewedHeadSHA, sha, "HEAD"] {
             #expect(text.contains(fragment))
@@ -240,6 +242,27 @@ struct AriesBackendTests {
         #expect(calls.filter { $0.contains("fetch") }.count == 1)
         #expect(calls.contains(["-C", cwd, "rev-parse", "--verify", "refs/collabdock/pr-1^{commit}"]))
         #expect(calls.allSatisfy { $0.count > 2 && ["fetch", "rev-parse"].contains($0[2]) })
+    }
+
+    @Test("A second request at the same SHA can still use the original checkout from an older round")
+    func unchangedTargetWithOlderCheckout() async throws {
+        let previous = PreviousReviewContext(previousItemID: "before", reviewedHeadSHA: sha, reviewedAt: Date(),
+                                             engine: .aries, sessionID: "agent-1")
+        let rpc = FakeAries(#"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"idle"}}"#,
+                            #"{"agentId":"agent-1"}"#)
+        let runner = git(sha)
+        runner.on("git", ["-C", "/tmp/isolated", "rev-parse", "--verify", "HEAD^{commit}"],
+                  stdout: String(repeating: "c", count: 40))
+        runner.on("git", ["-C", "/tmp/isolated", "rev-parse", "--verify", "refs/collabdock/pr-1^{commit}"], stdout: sha)
+        let outcome = try await service(rpc, runner).execute(request(previous: previous))
+        guard case .backgroundDispatched(_, _, let resumed, _) = outcome else {
+            Issue.record("Expected follow-up"); return
+        }
+        #expect(resumed)
+        let data = try #require(await rpc.messages.last)
+        let message = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let text = try #require(message["text"] as? String)
+        #expect(text.contains(sha) && text.contains("HEAD"))
     }
 
     @Test("Do not send a new round into a stale or unrelated checkout", arguments: [false, true])
