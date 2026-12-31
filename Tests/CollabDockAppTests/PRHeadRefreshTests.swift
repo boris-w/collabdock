@@ -169,3 +169,126 @@ struct PRHeadRefreshTests {
         #expect(app.items == [completed])
     }
 }
+
+/// Delay a real app sync or a single-card retry until the local state has changed.
+private actor PausedPRSource: CollaborationSource, PullRequestFetching {
+    nonisolated let platform: PlatformKind = .github
+    let next: PolledCollaborationCandidate
+    private(set) var calls = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var released = false
+    init(next: PolledCollaborationCandidate) { self.next = next }
+    private func pause() async {
+        calls += 1
+        if !released { await withCheckedContinuation { waiting.append($0) } }
+    }
+    func resume() {
+        released = true
+        for continuation in waiting { continuation.resume() }
+        waiting.removeAll()
+    }
+    func fetchPullRequest(reference: String) async throws -> CollaborationItem {
+        await pause()
+        return next.item
+    }
+    func poll(_ request: PollRequest) async throws -> PollBatch {
+        await pause()
+        return PollBatch(candidates: [next])
+    }
+}
+
+private struct PausedConnectors: ConnectorFactory {
+    let source: PausedPRSource
+    func makeSource(context: ConnectorBuildContext) -> (any CollaborationSource)? { source }
+    func makePRFetcher(context: ConnectorBuildContext) -> (any PullRequestFetching)? { source }
+    func makePRStatusQuery(context: ConnectorBuildContext) -> (any PRStatusQuerying)? { nil }
+    func makePRReactor(context: ConnectorBuildContext) -> (any PullRequestReacting)? { nil }
+    func makeAuthoredPRFetcher(context: ConnectorBuildContext) -> (any AuthoredPullRequestFetching)? { nil }
+}
+
+extension PRHeadRefreshTests {
+    @Test("A failed, malformed or unrelated refresh cannot open the stale card, even on a second retry")
+    func retryFailuresRemainRecoverable() async throws {
+        for bad in [nil, detail(sha: latest, number: 8), detail(sha: "incomplete")] {
+            let old = card(failure: legacyErrors[0])
+            let store = MemoryTaskStore(items: [old])
+            let h = AppCoordinatorTests.Harness(store: store,
+                connectors: FakeConnectorFactory(fetcher: ScriptedFetcher(item: bad)))
+            let app = h.coordinator
+            await app.loadPersistedItems()
+            for _ in 0..<2 {
+                await app.retryFailedItem(id: old.id)?.value
+                #expect(app.requestedDetailItemID == nil)
+                #expect(app.items.first?.status == .failed)
+                #expect(app.items.first?.payload == old.payload)
+                #expect(app.items.first?.previousReview == old.previousReview)
+                #expect(await store.items[old.id]?.status == .failed)
+            }
+            let recovered = AppCoordinatorTests.Harness(store: store,
+                connectors: FakeConnectorFactory(fetcher: ScriptedFetcher(item: detail(sha: latest)))).coordinator
+            await recovered.loadPersistedItems()
+            await recovered.retryFailedItem(id: old.id)?.value
+            #expect(recovered.items.first?.payload == detail(sha: latest).payload)
+            #expect(recovered.items.first?.status == .pendingConfirmation)
+        }
+    }
+
+    @Test("Stale retry cannot double-fetch or resurrect a deleted item")
+    func deleteDuringRetry() async throws {
+        let old = card(failure: legacyErrors[1])
+        let store = MemoryTaskStore(items: [old])
+        let source = PausedPRSource(next: AppFixtures.candidate(sha: latest))
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(), detector: StaticEnvironment(),
+            taskStore: store, connectorFactory: PausedConnectors(source: source),
+            ariesBackend: .offlineForTesting, systemIntegration: RecordingSystemIntegration())
+        await app.loadPersistedItems()
+        let first = app.retryFailedItem(id: old.id)
+        let second = app.retryFailedItem(id: old.id)
+        #expect(await eventually { await source.calls > 0 })
+        app.deleteItem(id: old.id)
+        #expect(await eventually { await store.items.isEmpty })
+        await source.resume()
+        await first?.value
+        await second?.value
+        #expect(await source.calls == 1)
+        #expect(app.items.isEmpty)
+        #expect(app.requestedDetailItemID == nil)
+        #expect(await store.items.isEmpty)
+    }
+
+    @Test("A late sync response cannot rewind a card already being reviewed")
+    func syncDuringDispatch() async throws {
+        let old = card()
+        let store = MemoryTaskStore(items: [old])
+        let source = PausedPRSource(next: AppFixtures.candidate(sha: latest))
+        let app = AppCoordinator(autoStart: false, settingsStore: InMemorySettingsStore(), detector: StaticEnvironment(),
+            taskStore: store, connectorFactory: PausedConnectors(source: source),
+            ariesBackend: .offlineForTesting, systemIntegration: RecordingSystemIntegration())
+        await app.loadPersistedItems()
+        let work = Task { await app.syncNow() }
+        #expect(await eventually { await source.calls > 0 })
+        var running = old
+        running.status = .running
+        app.items = [running]
+        try await store.upsertItem(running)
+        await source.resume()
+        await work.value
+        #expect(app.items == [running])
+        #expect(await store.items[old.id] == running)
+    }
+
+    @Test("A write failure must not display a refreshed card as ready")
+    func retryStorageError() async {
+        let old = card(failure: legacyErrors[1])
+        let store = MemoryTaskStore(items: [old])
+        await store.fail(.upsertItem)
+        let app = AppCoordinatorTests.Harness(store: store, connectors: FakeConnectorFactory(
+            fetcher: ScriptedFetcher(item: detail(sha: latest)))).coordinator
+        await app.loadPersistedItems()
+        await app.retryFailedItem(id: old.id)?.value
+        #expect(app.lastSystemNotice != nil)
+        #expect(app.requestedDetailItemID == nil)
+        #expect(app.items.first?.status == .failed)
+        #expect(await store.items[old.id] == old)
+    }
+}
