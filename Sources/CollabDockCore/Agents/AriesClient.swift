@@ -5,6 +5,11 @@ public enum AriesError: Error, LocalizedError, Equatable, Sendable {
     case unavailable
     case invalidResponse
     case rejected
+    case sessionBusy
+    case sessionArchived
+    case turnCanceled
+    case cannotResume
+    case restoreFailed
     case noProvider
     case invalidCheckout
     case staleHead
@@ -18,6 +23,16 @@ public enum AriesError: Error, LocalizedError, Equatable, Sendable {
             return CoreL10n.string("Received an unexpected response from the local Aries service.")
         case .rejected:
             return CoreL10n.string("The local Aries service rejected this request. Check whether the session is still running or archived.")
+        case .sessionBusy:
+            return CoreL10n.string("The original Aries session is busy or waiting for approval. Check it in Aries and retry when idle.")
+        case .sessionArchived:
+            return CoreL10n.string("The original Aries session is archived. Click Retry, then Continue Aries Session to restore it.")
+        case .turnCanceled:
+            return CoreL10n.string("The last Aries turn was canceled. Click Retry, then Continue Aries Session to start another turn.")
+        case .cannotResume:
+            return CoreL10n.string("The original session cannot accept a follow-up. Check it in Aries or start a new session.")
+        case .restoreFailed:
+            return CoreL10n.string("Could not verify that Aries restored the original session. Check the session in Aries before retrying.")
         case .noProvider:
             return CoreL10n.string("No ready provider or matching model is available in Aries. Sign in to a provider in Aries and refresh.")
         case .invalidCheckout:
@@ -475,6 +490,19 @@ public struct AriesClient: Sendable {
             "type": "fetch_agent_request",
             "agentId": id
         ])
+        return try parseAgent(response, expectedID: id)
+    }
+
+    func restoreAgent(_ id: String) async throws -> AgentInfo {
+        let response = try await send([
+            "type": "refresh_agent_request",
+            "agentId": id,
+            "restore": true
+        ])
+        return try parseAgent(response, expectedID: id)
+    }
+
+    private func parseAgent(_ response: [String: Any], expectedID id: String) throws -> AgentInfo {
         guard let agent = response["agent"] as? [String: Any],
               let returnedID = agent["id"] as? String,
               returnedID == id else {

@@ -7,13 +7,14 @@ import Foundation
 /// - Fetches `+refs/pull/<N>/head:refs/collabdock/pr-<N>` and verifies the exact `headSHA` without modifying the user's current branch or working tree.
 /// - Defaults to Aries native isolated worktrees (`source.kind == "worktree"`, `baseBranch == headSHA`); Aries owns worktree lifecycle and cleanup.
 /// - Never requests elevated/bypass permission modes; omits `modeId` so Aries applies the provider's default permission policy and surfaces waiting-for-permission states.
-/// - Continues only idle, unarchived Aries sessions after verifying the target commit in the original directory. Never moves HEAD.
+/// - Only a manually confirmed follow-up can restore its archived session or start a new turn after cancellation. Never moves HEAD.
 public struct AriesBackend: ReviewBackend, SessionCancelling {
     public let kind: ExecutionBackendKind = .aries
     public let client: AriesClient
     private let runner: any ProcessRunner
     private let pendingCreations = PendingCreationStore()
     private var sessionTitlePrefix = LodyConfig.defaultSessionTitlePrefix
+    private var confirmedSessionID: String?
 
     private struct CreationFingerprint: Hashable, Sendable {
         let itemID: String
@@ -79,10 +80,11 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         self.runner = runner
     }
 
-    /// Snapshot this dispatch's preference while sharing the pending creation store across retries.
-    package func withSessionTitlePrefix(_ prefix: String) -> Self {
+    /// Keep confirmation local to one dispatch while sharing the creation retry store.
+    package func forDispatch(sessionTitlePrefix: String, confirmedSessionID: String?) -> Self {
         var copy = self
-        copy.sessionTitlePrefix = prefix
+        copy.sessionTitlePrefix = sessionTitlePrefix
+        copy.confirmedSessionID = confirmedSessionID
         return copy
     }
 
@@ -160,26 +162,18 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
            let previous = request.plan.previousReview,
            previous.canContinue(on: .aries, for: request.item),
            let previousSessionID = previous.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines) {
-            let agent = try await client.fetchAgent(previousSessionID)
-            guard agent.isSettledIdle, !agent.archived else {
-                throw AriesError.rejected
-            }
-
-            guard let agentCWD = agent.cwd else { throw AriesError.staleHead }
-            // The current isolation preference applies only to new sessions. An existing
-            // session may still be checked out at the first of several review rounds.
-            try await verifyReviewTarget(
-                code,
-                in: agentCWD,
-                environment: request.environment,
-                allowMatchingHEAD: previous.reviewedHeadSHA.caseInsensitiveCompare(code.headSHA) == .orderedSame
+            let agentCWD = try await prepareFollowUp(
+                sessionID: previousSessionID,
+                code: code,
+                sameCommit: previous.reviewedHeadSHA.caseInsensitiveCompare(code.headSHA) == .orderedSame,
+                request: request,
+                onProgress: onProgress
             )
 
-            if request.cancellationToken.isCancelled {
+            onProgress(CoreL10n.string("Sending follow-up message to Aries session..."))
+            if request.cancellationToken.isCancelled || Task.isCancelled {
                 throw AgentRunnerError.cancelled
             }
-
-            onProgress(CoreL10n.string("Sending follow-up message to Aries session..."))
             try await client.sendMessage(agentID: previousSessionID, text: prompt)
 
             if request.cancellationToken.isCancelled {
@@ -378,6 +372,56 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             return false
         }
         return true
+    }
+
+    /// A canceled last turn still counts as canceled in the monitor. Only a new,
+    /// explicit user message may start another turn on the same idle agent.
+    private func validateFollowUp(_ agent: AriesClient.AgentInfo) throws {
+        if agent.hasPendingPermissions || agent.isWaitingOnWork || agent.status == "running" {
+            throw AriesError.sessionBusy
+        }
+        guard agent.status == "idle" else { throw AriesError.cannotResume }
+        if agent.archived && confirmedSessionID != agent.id { throw AriesError.sessionArchived }
+        if agent.executionPhase == "canceled" || agent.executionPhase == "cancelled" {
+            guard confirmedSessionID == agent.id else { throw AriesError.turnCanceled }
+        } else if !agent.isSettledIdle {
+            throw AriesError.cannotResume
+        }
+    }
+
+    private func prepareFollowUp(
+        sessionID: String,
+        code: CodeChangePayload,
+        sameCommit: Bool,
+        request: AgentRunRequest,
+        onProgress: @escaping @Sendable (String) -> Void
+    ) async throws -> String {
+        let agent = try await client.fetchAgent(sessionID)
+        try validateFollowUp(agent)
+        guard let cwd = agent.cwd else { throw AriesError.staleHead }
+        // The isolation preference applies only to new sessions. Check the original
+        // directory before restoring, since restoration also activates its ancestors.
+        try await verifyReviewTarget(code, in: cwd, environment: request.environment, allowMatchingHEAD: sameCommit)
+        guard agent.archived else { return cwd }
+
+        onProgress(CoreL10n.string("Restoring the archived Aries session..."))
+        if request.cancellationToken.isCancelled || Task.isCancelled {
+            throw AgentRunnerError.cancelled
+        }
+        let restored: AriesClient.AgentInfo
+        do {
+            restored = try await client.restoreAgent(sessionID)
+        } catch {
+            throw AriesError.restoreFailed
+        }
+        if request.cancellationToken.isCancelled || Task.isCancelled {
+            throw AgentRunnerError.cancelled
+        }
+        guard !restored.archived else { throw AriesError.restoreFailed }
+        try validateFollowUp(restored)
+        guard restored.cwd == cwd else { throw AriesError.staleHead }
+        try await verifyReviewTarget(code, in: cwd, environment: request.environment, allowMatchingHEAD: sameCommit)
+        return cwd
     }
 
     private func runGit(

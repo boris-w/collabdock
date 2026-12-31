@@ -2175,6 +2175,15 @@ public final class AppCoordinator {
         }
 
         let runPlan = effectivePlan
+        // Bind permission to the original session selected on this confirmation card.
+        // Never persist it or pass it to automatic reviews, previews, or status polling.
+        let confirmedAriesSessionID: String? = {
+            guard !autoStarted, isAries, targetItem.status == .pendingConfirmation,
+                  runPlan.continuityMode == .continueSessionIncremental,
+                  let previous = targetItem.previousReview, previous == runPlan.previousReview,
+                  previous.canContinue(on: .aries, for: targetItem) else { return nil }
+            return previous.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }()
         return Task {
             defer {
                 self.runRegistry.finish(ticket)
@@ -2194,7 +2203,10 @@ public final class AppCoordinator {
                 let envSnapshot = self.environment
 
                 let selectedBackend: any ReviewBackend = isAries
-                    ? self.ariesBackend.withSessionTitlePrefix(lodyConfig.sessionTitlePrefix)
+                    ? self.ariesBackend.forDispatch(
+                        sessionTitlePrefix: lodyConfig.sessionTitlePrefix,
+                        confirmedSessionID: confirmedAriesSessionID
+                    )
                     : self.backendFactory.makeLodyBackend(
                         config: lodyConfig,
                         catalog: lodyCatalogSnapshot

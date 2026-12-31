@@ -1991,6 +1991,23 @@
         }
       }
     },
+    "Continuing restores an archived session, including its workspace and project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuing restores an archived session, including its workspace and project."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点「续聊原 Aries 会话」会恢复已归档的会话及其所属工作区和项目。"
+          }
+        }
+      }
+    },
     "Continue Lody Session": {
       "extractionState": "manual",
       "localizations": {

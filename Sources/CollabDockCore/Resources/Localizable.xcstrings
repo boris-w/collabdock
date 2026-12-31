@@ -1465,6 +1465,108 @@
         }
       }
     },
+    "The original Aries session is busy or waiting for approval. Check it in Aries and retry when idle.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original Aries session is busy or waiting for approval. Check it in Aries and retry when idle."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Aries 会话正在处理任务或等待授权。请在 Aries 中查看，待空闲后重试。"
+          }
+        }
+      }
+    },
+    "The original Aries session is archived. Click Retry, then Continue Aries Session to restore it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original Aries session is archived. Click Retry, then Continue Aries Session to restore it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Aries 会话已归档。点击「重试」，再点「续聊原 Aries 会话」即可恢复。"
+          }
+        }
+      }
+    },
+    "The last Aries turn was canceled. Click Retry, then Continue Aries Session to start another turn.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last Aries turn was canceled. Click Retry, then Continue Aries Session to start another turn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一轮 Aries 任务已取消。点击「重试」，再点「续聊原 Aries 会话」可开始新一轮。"
+          }
+        }
+      }
+    },
+    "The original session cannot accept a follow-up. Check it in Aries or start a new session.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original session cannot accept a follow-up. Check it in Aries or start a new session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原会话当前无法接收复审消息。请在 Aries 中检查会话，或手动新建会话。"
+          }
+        }
+      }
+    },
+    "Could not verify that Aries restored the original session. Check the session in Aries before retrying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify that Aries restored the original session. Check the session in Aries before retrying."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认 Aries 已恢复原会话。请先在 Aries 中检查会话，再重试。"
+          }
+        }
+      }
+    },
+    "Restoring the archived Aries session...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restoring the archived Aries session..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢复已归档的 Aries 会话…"
+          }
+        }
+      }
+    },
     "The local Aries service rejected this request. Check whether the session is still running or archived.": {
       "extractionState": "manual",
       "localizations": {

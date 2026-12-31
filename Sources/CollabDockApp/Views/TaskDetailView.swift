@@ -945,6 +945,15 @@ struct TaskDetailView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
+                    if !isAutoStartedActive {
+                        Text(L("Continuing restores an archived session, including its workspace and project."))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 9)
+                    }
                 } else if isContinuingExistingLodySession, let sid = item.previousReview?.sessionID {
                     CDHairlineDivider()
                     let shortSID = String(sid.prefix(8))
