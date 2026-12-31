@@ -17,7 +17,8 @@
   - `CollabDockCore` 新增 `AriesClient`、`LocalAriesTransport`、`AriesProvider`、`AriesError` 与 `AriesBackend`（抽象 `ReviewBackend` 协议并保留 `ExecutionBackend` 兼容）：通过本机 loopback WebSocket v1（`127.0.0.1` + `~/.aries/service/aries.pid` 与 `local-credential`，绝不记录密钥且拒绝非 loopback 地址）读取就绪 Provider 与动态可选模型，派发及续聊 Aries 会话。
   - **本地仓库与 Worktree 生命周期**：GitHub PR 审查要求已有本地 Git 仓库，拉取 `+refs/pull/<N>/head:refs/collabdock/pr-<N>` 并严格核验 `headSHA`（Git 拉取报错先对完整输出剥离远端 URL 中的用户认证信息再截断，避免写入数据库或通知），绝不改动用户当前分支或工作区；默认使用 Aries 原生隔离 Worktree（`source.kind = "worktree"`、`baseBranch = headSHA`，创建超时放宽至 120 秒，仅对同目录同参数的超时重试复用本次 `idempotencyKey`，显式停止重启或更换目录/参数一律创建新会话），由 Aries 自身按归档清理策略管理 Worktree 生命周期，也支持单卡或设置切换为直接在项目主目录运行。
   - **权限与明确错误/回退策略**：派发时不传 `modeId`（绝不请求 bypass/full-access），遵循 Aries 各 Provider 默认权限策略；会话等待用户授权时卡片显示「等待授权 / Needs Permission」并引导打开 Aries；等待子任务（`execution.phase = "waiting"` / `waitingOnWorkers > 0`）或已取消（`execution.phase = "canceled"`）时不再误判为审查完成。已选 Provider 或固定模型不可用、缺失本地目录或后端不匹配时一律 fail-closed 明确报错，绝不静默改用其他 Provider/默认模型或改派 Lody。
-  - **严格续聊与停止持久化**：仅在同引擎（`.aries`）、同 `headSHA`、原会话真正空闲（非等待子任务/未取消/未归档/无待审批权限）且 Worktree `cwd` 与 `HEAD` 均已核验匹配时通过 `send_agent_message_request` 续聊；新提交或跨引擎复审一律新开增量会话，绝不向 Aries 传入 Lody 会话 ID。点击卡片或通知的「停止」会同步取消远端会话并将解绑后的待确认状态落盘，重启应用不会恢复已取消的会话。
+  - **Aries 复审默认续聊上一轮会话**，即使 PR 有新提交也保留原标题、模型和强度。跨提交时会在原会话目录核实 `refs/collabdock/pr-<N>` 指向目标提交，不切换分支或改动工作区。预览与派发的消息均附上前后两次的提交 SHA，提示 AI 核对 `HEAD` 后按目标提交审查。原会话忙碌、等待授权或子任务、已取消或归档、目录缺失或核验失败时直接报错。可手动新建会话并选择复审或首次审查模板。跨工具复审始终新建会话。
+  - **停止会话**时会同步取消远端会话并保存解绑后的待确认状态。重启应用不会恢复已取消的会话。
   - **设置、卡片与全链路集成**：保留 Lody 为默认审查工具，设置页「审查工具」可切换全局默认工具（自动开始审查遵循此设置）并配置 Aries 默认 Provider（默认 Codex）、默认模型与隔离 Worktree；单张 PR 卡片可临时切换 Lody / Aries 而不改动全局默认或 Lody 偏好；支持 `aries://agent/<id>` 一键打开、后台状态轮询、停止取消（`cancel_agent_request`）、重启恢复监听、上下文用量回补与双语界面/截图。
 
 ### Fixed

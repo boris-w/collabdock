@@ -1124,6 +1124,23 @@
         }
       }
     },
+    "Target commit\n%1$@\nPrevious commit\n%2$@\nCheck HEAD first. Use git show or git diff with the target SHA. Keep the current branch and all uncommitted work intact. If you cannot verify the target, stop and explain why.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target commit\n%1$@\nPrevious commit\n%2$@\nCheck HEAD first. Use git show or git diff with the target SHA. Keep the current branch and all uncommitted work intact. If you cannot verify the target, stop and explain why."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本轮目标提交\n%1$@\n上轮审查提交\n%2$@\n请先核对 HEAD，可用 git show 或 git diff 按目标 SHA 审查。请勿切换分支或覆盖未提交的修改。无法确认目标提交时，请停下并说明原因。"
+          }
+        }
+      }
+    },
     "Sending follow-up message to Aries session...": {
       "extractionState": "manual",
       "localizations": {
@@ -1413,19 +1430,19 @@
         }
       }
     },
-    "The PR head commit changed or does not match the local checkout. Refresh the PR and retry.": {
+    "Could not verify the PR commit in the local repository or Aries session directory. Refresh the PR and check both paths.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The PR head commit changed or does not match the local checkout. Refresh the PR and retry."
+            "value": "Could not verify the PR commit in the local repository or Aries session directory. Refresh the PR and check both paths."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "PR 最新提交已变更或与本地检出不一致，请刷新 PR 后重试。"
+            "value": "无法在本地仓库或 Aries 会话目录中核实 PR 提交。请刷新 PR 并检查这两个目录。"
           }
         }
       }

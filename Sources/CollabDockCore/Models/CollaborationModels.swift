@@ -116,6 +116,13 @@ public struct CodeChangePayload: Codable, Hashable, Sendable {
         self.changedFiles = changedFiles
         self.isDraft = isDraft
     }
+
+    /// Templates can display abbreviated SHAs. Session reuse requires complete Git object IDs.
+    static func validatedHexSHA(_ raw: String, requireFullLength: Bool = false) -> String? {
+        if requireFullLength && raw.utf8.count != 40 && raw.utf8.count != 64 { return nil }
+        guard !raw.isEmpty, raw.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return raw
+    }
 }
 
 public struct IssueTicketPayload: Codable, Hashable, Sendable {
@@ -881,7 +888,7 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
 
     /// 判断本轮复审是否可在指定审查工具上续聊上一轮原会话：
     /// - 必须同引擎且存在非空会话 ID；
-    /// - Aries 仅在同提交（headSHA 相同）时允许续聊，新提交一律开新的增量会话。
+    /// - Aries 复审可跨提交续聊，派发前还需核对原会话状态和工作目录中的目标提交。
     public func canContinue(on selected: AgentEngine, for item: CollaborationItem) -> Bool {
         guard let sid = sessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
               !sid.isEmpty,
@@ -892,11 +899,9 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
         case .lody:
             return true
         case .aries:
-            guard case .codeChange(let code) = item.payload,
-                  !code.headSHA.isEmpty else {
-                return false
-            }
-            return reviewedHeadSHA.caseInsensitiveCompare(code.headSHA) == .orderedSame
+            guard item.platform == .github, case .codeChange(let code) = item.payload else { return false }
+            return CodeChangePayload.validatedHexSHA(reviewedHeadSHA, requireFullLength: true) != nil
+                && CodeChangePayload.validatedHexSHA(code.headSHA, requireFullLength: true) != nil
         case .claudeCode, .codex, .antigravity:
             return false
         }
@@ -905,11 +910,11 @@ public struct PreviousReviewContext: Codable, Hashable, Sendable {
 
 /// 重复审查（开发修复后再次叫你 Review）的执行策略（关联 REQ-010, TASK-015, ITER-013）
 public enum ReviewContinuityMode: String, CaseIterable, Codable, Hashable, Sendable, Identifiable {
-    /// 续聊原 Lody 会话，使用复审模板（保留上轮记忆）
+    /// 续聊原会话，使用复审模板（保留上轮记忆）
     case continueSessionIncremental
-    /// 新开 Lody 会话，使用复审模板
+    /// 新开会话，使用复审模板
     case freshSessionIncremental
-    /// 新开 Lody 会话，使用首次审查模板
+    /// 新开会话，使用首次审查模板
     case freshSessionFull
 
     public var id: String { rawValue }

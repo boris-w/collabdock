@@ -1150,9 +1150,7 @@ struct TaskDetailView: View {
                 let previewText = AgentCommandBuilder().buildPrompt(
                     item: item,
                     preset: selectedPreset,
-                    extraInstructions: plan.extraInstructions,
-                    previousReview: plan.previousReview,
-                    continuityMode: plan.continuityMode
+                    plan: plan
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(isAries ? L("Message to send to Aries") : L("Message to send to Lody"))
@@ -1165,7 +1163,7 @@ struct TaskDetailView: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(height: 76)
+                    .frame(height: isContinuingExistingAriesSession ? 176 : 76)
                     .padding(8)
                     .background(
                         CDTheme.subtleSurface(for: scheme),

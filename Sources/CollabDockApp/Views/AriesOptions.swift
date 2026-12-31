@@ -259,7 +259,7 @@ struct AriesSettingsSection: View {
                 isOn: $coordinator.settings.ariesWorktree
             )
 
-            Text(L("Aries checks out the verified PR commit in its own isolated worktree and manages cleanup when sessions are archived. CollabDock never bypasses Aries permission prompts; sessions requiring approval show Needs Permission."))
+            Text(L("Aries manages isolated worktrees for new sessions. Resuming a session keeps its original directory and leaves HEAD unchanged. The card shows Needs Permission when Aries requests approval."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

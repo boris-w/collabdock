@@ -23,7 +23,7 @@ public enum AriesError: Error, LocalizedError, Equatable, Sendable {
         case .invalidCheckout:
             return CoreL10n.string("Aries requires a local Git checkout for this GitHub PR. Choose a local folder or configure repository mapping first.")
         case .staleHead:
-            return CoreL10n.string("The PR head commit changed or does not match the local checkout. Refresh the PR and retry.")
+            return CoreL10n.string("Could not verify the PR commit in the local repository or Aries session directory. Refresh the PR and check both paths.")
         case .timedOut:
             return CoreL10n.string("Timed out waiting for the local Aries service. If Aries is still creating the worktree, retrying reuses the same request without creating a duplicate session.")
         }

@@ -27,6 +27,33 @@ public struct AgentCommandBuilder: Sendable {
         try! NSRegularExpression(pattern: #"\{\{([a-z_]+)\}\}"#, options: [])
     }()
 
+    /// 预览与派发共用同一条渲染路径。原 Aries 会话的工作目录可能仍在更早的提交上。
+    public func buildPrompt(
+        item: CollaborationItem,
+        preset: TaskPreset,
+        plan: ExecutionPlan,
+        language: ResolvedLanguage? = nil
+    ) -> String {
+        let resolvedLanguage = language ?? CoreL10n.currentLanguage
+        let message = buildPrompt(
+            item: item,
+            preset: preset,
+            extraInstructions: plan.extraInstructions,
+            previousReview: plan.previousReview,
+            continuityMode: plan.continuityMode,
+            language: resolvedLanguage
+        )
+        guard plan.engine == .aries, plan.continuityMode == .continueSessionIncremental,
+              let previous = plan.previousReview, previous.canContinue(on: .aries, for: item),
+              case .codeChange(let code) = item.payload else { return message }
+
+        let guidance = CoreL10n.format(
+            "Target commit\n%1$@\nPrevious commit\n%2$@\nCheck HEAD first. Use git show or git diff with the target SHA. Keep the current branch and all uncommitted work intact. If you cannot verify the target, stop and explain why.",
+            language: resolvedLanguage, code.headSHA, previous.reviewedHeadSHA
+        )
+        return message.isEmpty ? guidance : "\(message)\n\n\(guidance)"
+    }
+
     /// 渲染发给 Lody 的提示词：仅输出用户模板（含经校验的有限占位符），如有补充指令则空一行附在末尾
     public func buildPrompt(
         item: CollaborationItem,
@@ -48,13 +75,13 @@ public struct AgentCommandBuilder: Sendable {
         if case .codeChange(let code) = item.payload {
             repoValue = Self.validatedSafeRepository(code.repository) ?? ""
             numberValue = String(code.number)
-            headSHAValue = Self.validatedHexSHA(code.headSHA) ?? ""
+            headSHAValue = CodeChangePayload.validatedHexSHA(code.headSHA) ?? ""
         } else {
             repoValue = ""
             numberValue = ""
             headSHAValue = ""
         }
-        let previousSHAValue = previousReview.flatMap { Self.validatedHexSHA($0.reviewedHeadSHA) } ?? ""
+        let previousSHAValue = previousReview.flatMap { CodeChangePayload.validatedHexSHA($0.reviewedHeadSHA) } ?? ""
 
         let values: [String: String] = [
             "pr_url": item.url.absoluteString,
@@ -132,21 +159,6 @@ public struct AgentCommandBuilder: Sendable {
             return nil
         }
         return raw
-    }
-
-    private static func validatedHexSHA(_ raw: String) -> String? {
-        guard !raw.isEmpty else { return nil }
-        let isHex = raw.unicodeScalars.allSatisfy { scalar in
-            switch scalar.value {
-            case 0x30...0x39, // 0-9
-                 0x41...0x46, // A-F
-                 0x61...0x66: // a-f
-                return true
-            default:
-                return false
-            }
-        }
-        return isHex ? raw : nil
     }
 
     /// 构造 Lody 原生后台会话派发命令（`session create` 或续聊同 PR 原 Lody 会话 `session chat`，关联 ADR-007）
