@@ -95,12 +95,18 @@ struct AriesBackendTests {
     private let sha = String(repeating: "a", count: 40)
     private let root = "/Users/dev/code/backend"
 
-    private func request(previous: PreviousReviewContext? = nil) -> ReviewExecutionRequest {
+    private func request(
+        previous: PreviousReviewContext? = nil,
+        continuity: ReviewContinuityMode = .continueSessionIncremental,
+        isolated: Bool = true,
+        preset: TaskPreset = TaskPreset.defaults[0]
+    ) -> ReviewExecutionRequest {
         let item = Fixtures.prItem(status: .pendingConfirmation)
         var plan = ExecutionPlan(engine: .aries, model: "model-x", previousReview: previous, extraInstructions: "review only")
         plan.ariesProvider = "codex"
-        if previous != nil { plan.continuityMode = .continueSessionIncremental }
-        return ReviewExecutionRequest(item: item, plan: plan, preset: TaskPreset.defaults[0],
+        plan.useIsolatedWorktree = isolated
+        if previous != nil { plan.continuityMode = continuity }
+        return ReviewExecutionRequest(item: item, plan: plan, preset: preset,
                                       ticket: ExecutionRunTicket(itemID: item.id), preferredLocalPath: root)
     }
 
@@ -123,7 +129,10 @@ struct AriesBackendTests {
             let previous = prior.map { PreviousReviewContext(previousItemID: "before", reviewedHeadSHA: String(repeating: "b", count: 40),
                                                             reviewedAt: Date(), engine: $0, sessionID: "old-session") }
             let rpc = FakeAries(catalog, created, #"{"agent":{"id":"agent-1","titleCustom":true}}"#)
-            let result = try await service(rpc, git(sha)).execute(request(previous: previous))
+            // Explicitly opting out of reuse must still create a new Aries session.
+            // Requesting a Lody continuation on Aries must still fall back to a new session.
+            let mode: ReviewContinuityMode = prior == .aries ? .freshSessionIncremental : .continueSessionIncremental
+            let result = try await service(rpc, git(sha)).execute(request(previous: previous, continuity: mode))
             guard case .backgroundDispatched(let card, let handle, let continued, let runs) = result else {
                 Issue.record("Expected dispatch"); return
             }
@@ -189,6 +198,91 @@ struct AriesBackendTests {
         #expect(await rpc.messages.count == 2, "Fetch and follow up only. Preserve the existing title.")
         let last = try #require(await rpc.messages.last)
         #expect(String(decoding:last,as:UTF8.self).contains("send_agent_message_request"))
+    }
+
+    private var priorAriesReview: PreviousReviewContext {
+        PreviousReviewContext(previousItemID: "before", reviewedHeadSHA: String(repeating: "b", count: 40),
+                              reviewedAt: Date(), engine: .aries, model: "model-x", sessionID: "agent-1")
+    }
+
+    @Test("A newer commit reuses the idle agent even if its checkout is several rounds behind",
+          arguments: [false, true])
+    func followUpOnNewCommit(isolated: Bool) async throws {
+        let previous = priorAriesReview
+        let rpc = FakeAries(#"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"idle"}}"#,
+                            #"{"agentId":"agent-1"}"#)
+        let runner = git(sha)
+        let cwd = "/tmp/isolated"
+        runner.on("git", ["-C", cwd, "rev-parse", "--verify", "HEAD^{commit}"], stdout: String(repeating: "c", count: 40))
+        runner.on("git", ["-C", cwd, "rev-parse", "--verify", "refs/collabdock/pr-1^{commit}"], stdout: sha)
+        var preset = TaskPreset.defaults[0]
+        preset.followUpPromptInstructions = "Check the fix at {{pr_url}}"
+        let review = request(previous: previous, isolated: isolated, preset: preset)
+        let outcome = try await service(rpc, runner).execute(review)
+        guard case .backgroundDispatched(let card, let handle, let continued, let runs) = outcome else {
+            Issue.record("Expected continuation"); return
+        }
+        #expect(continued)
+        #expect(card.sessionID == "agent-1")
+        #expect(handle?.workspacePath == cwd)
+        #expect(runs.first?.continuityMode == .continueSessionIncremental)
+        let messages = await rpc.messages
+        try #require(messages.count == 2)
+        let requests = try messages.map { try #require(try JSONSerialization.jsonObject(with: $0) as? [String: Any]) }
+        #expect(requests.compactMap { $0["type"] as? String } == ["fetch_agent_request", "send_agent_message_request"])
+        #expect(requests.allSatisfy { $0["agentId"] as? String == "agent-1" })
+        let text = try #require(requests.last?["text"] as? String)
+        for fragment in ["Check the fix at https://github.com/acme/backend/pull/1", "review only",
+                         previous.reviewedHeadSHA, sha, "HEAD"] {
+            #expect(text.contains(fragment))
+        }
+        let calls = runner.calls(to: "git")
+        #expect(calls.filter { $0.contains("fetch") }.count == 1)
+        #expect(calls.contains(["-C", cwd, "rev-parse", "--verify", "refs/collabdock/pr-1^{commit}"]))
+        #expect(calls.allSatisfy { $0.count > 2 && ["fetch", "rev-parse"].contains($0[2]) })
+    }
+
+    @Test("Do not send a new round into a stale or unrelated checkout", arguments: [false, true])
+    func staleSessionRef(isolated: Bool) async {
+        let rpc = FakeAries(#"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"idle"}}"#,
+                            #"{"agentId":"agent-1"}"#)
+        let runner = git(sha)
+        runner.on("git", ["-C", "/tmp/isolated", "rev-parse", "--verify", "HEAD^{commit}"], stdout: sha)
+        runner.on("git", ["-C", "/tmp/isolated", "rev-parse", "--verify", "refs/collabdock/pr-1^{commit}"],
+                  stdout: priorAriesReview.reviewedHeadSHA)
+        await #expect(throws: AriesError.staleHead) {
+            try await service(rpc, runner).execute(request(previous: priorAriesReview, isolated: isolated))
+        }
+        #expect(await rpc.messages.count == 1)
+    }
+
+    @Test("A moved remote head blocks a follow-up before messaging the old agent")
+    func changedAgainDuringFetch() async {
+        let rpc = FakeAries()
+        await #expect(throws: AriesError.staleHead) {
+            try await service(rpc, git(String(repeating: "d", count: 40))).execute(request(previous: priorAriesReview))
+        }
+        #expect(await rpc.messages.isEmpty)
+    }
+
+    @Test("An unavailable existing agent must never receive the new round or silently start a new session",
+          arguments: [
+              #"{"agent":{"id":"agent-1","status":"idle"}}"#,
+              #"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"idle","archived":true}}"#,
+              #"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"running"}}"#,
+              #"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"idle","pendingPermissions":[{}]}}"#,
+              #"{"agent":{"id":"agent-1","cwd":"/tmp/isolated","status":"idle","waitingOnWorkers":1}}"#
+          ])
+    func unavailableOnNewCommit(reply: String) async throws {
+        let rpc = FakeAries(reply, #"{"agentId":"agent-1"}"#)
+        let runner = git(sha)
+        runner.on("git", ["-C", "/tmp/isolated", "rev-parse", "--verify", "refs/collabdock/pr-1^{commit}"], stdout: sha)
+        await #expect(throws: AriesError.self) {
+            try await service(rpc, runner).execute(request(previous: priorAriesReview))
+        }
+        let messages = await rpc.messages
+        try #require(messages.count == 1)
+        #expect(String(decoding: messages[0], as: UTF8.self).contains("fetch_agent_request"))
     }
 
     @Test func existingWorkCannotBeInterruptedOrSilentlyRerouted() async {

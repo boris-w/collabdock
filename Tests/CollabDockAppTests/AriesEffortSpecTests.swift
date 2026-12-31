@@ -161,14 +161,18 @@ struct AriesEffortSpecTests {
         #expect((keys[0] == keys[1]) == (level == "high"))
     }
 
-    @Test("A same-head continuation retains the remote session configuration")
-    func continueSession() async throws {
+    @Test("A continuation retains the remote session configuration across commits", arguments: [false, true])
+    func continueSession(newCommit: Bool) async throws {
         let rpc = EffortService()
         let app = try makeApp(rpc, model: "plain", effort: "ultra")
         defer { app.stopLifecycle() }
-        app.items[0].previousReview = PreviousReviewContext(previousItemID: "previous", reviewedHeadSHA: sha,
+        app.items[0].previousReview = PreviousReviewContext(previousItemID: "previous",
+            reviewedHeadSHA: newCommit ? String(repeating: "b", count: 40) : sha,
             reviewedAt: Date(), engine: .aries, model: "advanced", sessionID: "review-1")
         let plan = try cardPlan(app)
+        #expect(plan.continuityMode == .continueSessionIncremental)
+        #expect(plan.model == "advanced")
+        #expect(plan.ariesEffort == nil)
         await app.confirmAndRun(itemID: app.items[0].id, plan: plan)?.value
         #expect(await rpc.configs.isEmpty)
         #expect(await rpc.followUps == 1)
