@@ -2943,6 +2943,23 @@
         }
       }
     },
+    "Could not refresh the PR. %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not refresh the PR. %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新 PR 失败。%@"
+          }
+        }
+      }
+    },
     "Failed to cancel Aries session: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -5353,6 +5370,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近审查明细（最新 20 条）"
+          }
+        }
+      }
+    },
+    "Refreshing PR...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshing PR..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在刷新 PR…"
           }
         }
       }

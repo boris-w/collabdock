@@ -441,9 +441,11 @@ public struct MenuBarContentView: View {
                                             .fixedSize()
                                     }
                                     Spacer()
-                                    CDPillButton(title: L("Retry"), systemImage: "arrow.clockwise") {
+                                    let refreshing = coordinator.refreshingPRIDs.contains(item.id)
+                                    CDPillButton(title: refreshing ? L("Refreshing PR...") : L("Retry"), systemImage: "arrow.clockwise") {
                                         coordinator.retryFailedItem(id: item.id)
                                     }
+                                    .disabled(refreshing)
                                     CDHoverIconButton(systemImage: "trash", helpText: L("Delete item")) {
                                         withAnimation(.snappy(duration: 0.16)) {
                                             coordinator.deleteItem(id: item.id)

@@ -179,7 +179,12 @@ public struct InboxSyncService: Sendable {
     /// - 命中退避窗口且非手动刷新时直接短路返回 `backoff.wasSkippedDueToBackoff = true`
     /// - 连接器返回 `GitHubConnectorError.rateLimited` 时转为 `backoff` 返回而非丢弃退避时间
     /// - 任意存储操作失败必须抛出 `PersistenceError`（不可静默吞掉）
-    public func sync(_ request: InboxSyncRequest) async throws -> InboxSyncResult {
+    /// - The app can conditionally persist a pending PR update against live state after polling.
+    ///   Returning false discards a stale result without marking that event as consumed.
+    public func sync(
+        _ request: InboxSyncRequest,
+        updatePendingPR: (@Sendable (CollaborationItem, CollaborationItem) async throws -> Bool)? = nil
+    ) async throws -> InboxSyncResult {
         let now = clock.now
         var state = request.previousState
 
@@ -246,10 +251,11 @@ public struct InboxSyncService: Sendable {
 
         var knownItems = request.existingItems
         var existingIDs = Set(request.existingItems.map(\.id))
-        var pendingTargets = Set(
+        var pendingTargets = Dictionary(
             request.existingItems
                 .filter { $0.status == .pendingConfirmation }
-                .map(Self.targetKey(for:))
+                .map { (Self.targetKey(for: $0), $0) },
+            uniquingKeysWith: { first, _ in first }
         )
         var newItems: [CollaborationItem] = []
         var supersededItems: [CollaborationItem] = []
@@ -273,12 +279,26 @@ public struct InboxSyncService: Sendable {
             acceptedCandidates.append((index: index, candidate: candidate, hints: hints))
         }
 
-        // 同一次同步里同一 PR 命中多个事件时优先保留 reviewRequested，其次保持原顺序
-        let prioritized = acceptedCandidates.sorted { lhs, rhs in
+        // 同一次同步里同一 PR 命中多个事件时优先保留 reviewRequested，其次保持原顺序。
+        var prioritized = acceptedCandidates.sorted { lhs, rhs in
             let lp = Self.triggerPriority(lhs.candidate.event.triggerKind)
             let rp = Self.triggerPriority(rhs.candidate.event.triggerKind)
             if lp != rp { return lp < rp }
             return lhs.index < rhs.index
+        }
+
+        // GitHub 用 PR 的 updated_at 作为候选 createdAt。只交换同一 PR 的位置，保留其他 PR 的入箱顺序。
+        var firstRequest: [String: Int] = [:]
+        for i in prioritized.indices where prioritized[i].candidate.event.triggerKind == .reviewRequested {
+            let item = prioritized[i].candidate.item
+            let key = Self.targetKey(for: item)
+            if let first = firstRequest[key] {
+                if item.createdAt > prioritized[first].candidate.item.createdAt {
+                    prioritized.swapAt(first, i)
+                }
+            } else {
+                firstRequest[key] = i
+            }
         }
 
         for entry in prioritized {
@@ -286,8 +306,32 @@ public struct InboxSyncService: Sendable {
             let hints = entry.hints
             let targetKey = Self.targetKey(for: candidate.item)
 
-            // 已有同 ID 条目，或同 PR 已存在一张「待确认」卡片时，仅标记已见，绝不重复入箱或重复通知
-            if existingIDs.contains(candidate.item.id) || pendingTargets.contains(targetKey) {
+            if let pending = pendingTargets[targetKey] {
+                let event = candidate.event
+                if source.platform == .github, event.platform == .github, event.triggerKind == .reviewRequested,
+                   candidate.item.triggerKind == .reviewRequested,
+                   event.scope.caseInsensitiveCompare(pending.scope) == .orderedSame,
+                   event.externalRef == pending.externalRef,
+                   let refreshed = pending.refreshingPR(from: candidate.item) {
+                    // Persist before consuming the event. Do not emit a new card or trigger auto-start.
+                    let applied = try await persist(.upsertItem) {
+                        if let updatePendingPR { return try await updatePendingPR(pending, refreshed) }
+                        try await store.upsertItem(refreshed)
+                        return true
+                    }
+                    guard applied else { continue }
+                    pendingTargets[targetKey] = refreshed
+                    if let index = knownItems.firstIndex(where: { $0.id == pending.id }) {
+                        knownItems[index] = refreshed
+                    }
+                }
+                try await persist(.markSeen) {
+                    try await store.markSeen(dedupeKey: candidate.dedupeKey, itemID: pending.id)
+                }
+                continue
+            }
+
+            if existingIDs.contains(candidate.item.id) {
                 try await persist(.markSeen) {
                     try await store.markSeen(dedupeKey: candidate.dedupeKey, itemID: candidate.item.id)
                 }
@@ -317,7 +361,7 @@ public struct InboxSyncService: Sendable {
 
             existingIDs.insert(newItem.id)
             if newItem.status == .pendingConfirmation {
-                pendingTargets.insert(targetKey)
+                pendingTargets[targetKey] = newItem
             }
             knownItems.insert(newItem, at: 0)
             newItems.append(newItem)

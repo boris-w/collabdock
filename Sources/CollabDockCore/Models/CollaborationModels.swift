@@ -973,13 +973,17 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
     public let scope: String
     /// 平台展示编号：如 "#482"、"ENG-1024"、"Thread"
     public let externalRef: String
-    public let title: String
+    public private(set) var title: String
     public let url: URL
     public let author: String
     public let triggeredBy: String
     public let triggerKind: TriggerKind
     public let triggerBody: String?
-    public let payload: CollaborationPayload
+    public private(set) var payload: CollaborationPayload
+    /// GitHub updated_at of the last in-place refresh. Keep the original trigger date for card history.
+    private var lastPRUpdate: Date?
+    /// Older cards carried only a localized error message.
+    private var refreshPRBeforeRetry: Bool?
     public let createdAt: Date
     public var status: CollaborationTaskStatus
     public var suggestedEngine: AgentEngine?
@@ -1092,7 +1096,7 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         case executionOutput, errorMessage, previousReview, reviewRound
         case remoteSessionStatus, completionReason, gitHubReviewVerdict
         case triggerCommentAPIURL, wasAutoStarted, startReaction
-        case dispatchedLodyAgentConfig, dispatchedModel
+        case dispatchedLodyAgentConfig, dispatchedModel, lastPRUpdate, refreshPRBeforeRetry
     }
 
     /// 向后兼容解码：SQLite 旧行缺少新增字段时平滑补默认值
@@ -1132,6 +1136,61 @@ public struct CollaborationItem: Identifiable, Codable, Hashable, Sendable {
         self.startReaction = try? c.decodeIfPresent(StartReactionRecord.self, forKey: .startReaction)
         self.dispatchedLodyAgentConfig = try? c.decodeIfPresent(String.self, forKey: .dispatchedLodyAgentConfig)
         self.dispatchedModel = try? c.decodeIfPresent(String.self, forKey: .dispatchedModel)
+        self.lastPRUpdate = try c.decodeIfPresent(Date.self, forKey: .lastPRUpdate)
+        self.refreshPRBeforeRetry = try c.decodeIfPresent(Bool.self, forKey: .refreshPRBeforeRetry)
+    }
+
+    package mutating func recordDispatchFailure(_ error: any Error) {
+        status = .failed
+        progressMessage = nil
+        errorMessage = error.localizedDescription
+        refreshPRBeforeRetry = (error as? AriesError) == .staleHead
+    }
+
+    package var needsPRRefresh: Bool {
+        guard status == .failed, platform == .github, itemKind == .pullRequest else { return false }
+        if let refreshPRBeforeRetry { return refreshPRBeforeRetry }
+        // Match only the exact messages persisted before the structured flag was added.
+        let legacy = "Could not verify the PR commit in the local repository or Aries session directory. Refresh the PR and check both paths."
+        return errorMessage == CoreL10n.string(legacy, language: .en)
+            || errorMessage == CoreL10n.string(legacy, language: .zhHans)
+    }
+
+    package mutating func recordPRRefreshFailure(_ message: String) {
+        refreshPRBeforeRetry = true
+        errorMessage = message
+    }
+
+    package var gitHubPR: CodeChangePayload? {
+        guard platform == .github, itemKind == .pullRequest, case .codeChange(let code) = payload,
+              code.number > 0, externalRef == "#\(code.number)",
+              scope.caseInsensitiveCompare(code.repository) == .orderedSame else { return nil }
+        return code
+    }
+
+    /// Only replace the PR snapshot. Preserve the original trigger, reaction target, history and options.
+    package func refreshingPR(from latest: CollaborationItem) -> Self? {
+        guard let current = gitHubPR, let incoming = latest.gitHubPR,
+              current.number == incoming.number,
+              current.repository.caseInsensitiveCompare(incoming.repository) == .orderedSame,
+              CodeChangePayload.validatedHexSHA(incoming.headSHA, requireFullLength: true) != nil,
+              latest.status == .pendingConfirmation else { return nil }
+
+        let lastUpdate = lastPRUpdate ?? createdAt
+        if status == .pendingConfirmation {
+            guard latest.createdAt > lastUpdate else { return nil }
+        } else if !needsPRRefresh {
+            return nil
+        }
+        var updated = self
+        updated.title = latest.title
+        updated.payload = latest.payload
+        updated.lastPRUpdate = max(lastUpdate, latest.createdAt)
+        updated.status = .pendingConfirmation
+        updated.progressMessage = nil
+        updated.errorMessage = nil
+        updated.refreshPRBeforeRetry = nil
+        return updated
     }
 
     public var displayContextTag: String {

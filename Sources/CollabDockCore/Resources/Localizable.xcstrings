@@ -1430,7 +1430,25 @@
         }
       }
     },
+    "Could not verify the PR commit. Check the repository and session directory. Click Retry to refresh the PR before confirming.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify the PR commit. Check the repository and session directory. Click Retry to refresh the PR before confirming."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法核实 PR 提交。请检查本地仓库和会话目录，点「重试」刷新 PR 后再确认。"
+          }
+        }
+      }
+    },
     "Could not verify the PR commit in the local repository or Aries session directory. Refresh the PR and check both paths.": {
+      "comment": "Legacy Aries retry detection matches both stored translations exactly. Keep this entry unchanged.",
       "extractionState": "manual",
       "localizations": {
         "en": {

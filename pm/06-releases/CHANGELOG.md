@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **PR 在等待确认时有新提交**，收到新的审查请求后会更新原卡片的标题、提交和变更统计，保留上轮会话与触发信息。若 Aries 派发时发现提交不一致，点击「重试」会从 GitHub 刷新原卡片，等待再次确认。
 - **新建 Aries 审查会话与 Lody 使用相同的 PR 标题格式**，例如 `🐱 #482 修复保存时的配置丢失`。两者共用「设置 → 审查工具 → 会话标题前缀」，保留已保存的自定义前缀或空值。续聊和已手动命名的会话保留原标题。改名失败不影响审查跟踪和用量记录。
 - **补齐本机 Aries 审查的模型动态思考强度（Effort）支持**：
   - `AriesClient` 解析 `get_providers_snapshot_request` 中各模型的 `thinkingOptions`（有序 `id`/`label`）、`isDefault` 与 `defaultThinkingOptionId`；`AppSettings` 与 `ExecutionPlan` 新增可选 `ariesEffort`（旧配置平滑解码为 `nil`，不混用 Lody `ReasoningEffort` 枚举）。
