@@ -326,9 +326,7 @@ public struct ReviewExecutionService: Sendable {
 
     private func persistFailedItem(_ item: CollaborationItem, error: any Error) async throws {
         var failed = item
-        failed.status = .failed
-        failed.progressMessage = nil
-        failed.errorMessage = error.localizedDescription
+        failed.recordDispatchFailure(error)
         try await persist(.upsertItem) {
             try await store.upsertItem(failed)
         }

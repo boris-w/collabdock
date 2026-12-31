@@ -1177,7 +1177,7 @@ public struct SettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L("Leave blank to use the built-in default for the current UI language. Only the rendered template (plus any extra note) is sent to the selected review tool."))
+                    Text(L("Leave blank to use the default in your UI language. The message includes your template and any extra note. Resumed Aries sessions also receive both commit SHAs and Git instructions."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(L("Supported placeholders: %@", "{{pr_url}}, {{repo}}, {{number}}, {{head_sha}}, {{previous_sha}}"))

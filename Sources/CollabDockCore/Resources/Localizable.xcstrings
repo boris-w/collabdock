@@ -1124,6 +1124,23 @@
         }
       }
     },
+    "Target commit\n%1$@\nPrevious commit\n%2$@\nCheck HEAD first. Use git show or git diff with the target SHA. Keep the current branch and all uncommitted work intact. If you cannot verify the target, stop and explain why.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target commit\n%1$@\nPrevious commit\n%2$@\nCheck HEAD first. Use git show or git diff with the target SHA. Keep the current branch and all uncommitted work intact. If you cannot verify the target, stop and explain why."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本轮目标提交\n%1$@\n上轮审查提交\n%2$@\n请先核对 HEAD，可用 git show 或 git diff 按目标 SHA 审查。请勿切换分支或覆盖未提交的修改。无法确认目标提交时，请停下并说明原因。"
+          }
+        }
+      }
+    },
     "Sending follow-up message to Aries session...": {
       "extractionState": "manual",
       "localizations": {
@@ -1413,19 +1430,139 @@
         }
       }
     },
-    "The PR head commit changed or does not match the local checkout. Refresh the PR and retry.": {
+    "Could not verify the PR commit. Check the repository and session directory. Click Retry to refresh the PR before confirming.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The PR head commit changed or does not match the local checkout. Refresh the PR and retry."
+            "value": "Could not verify the PR commit. Check the repository and session directory. Click Retry to refresh the PR before confirming."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "PR 最新提交已变更或与本地检出不一致，请刷新 PR 后重试。"
+            "value": "无法核实 PR 提交。请检查本地仓库和会话目录，点「重试」刷新 PR 后再确认。"
+          }
+        }
+      }
+    },
+    "Could not verify the PR commit in the local repository or Aries session directory. Refresh the PR and check both paths.": {
+      "comment": "Legacy Aries retry detection matches both stored translations exactly. Keep this entry unchanged.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify the PR commit in the local repository or Aries session directory. Refresh the PR and check both paths."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在本地仓库或 Aries 会话目录中核实 PR 提交。请刷新 PR 并检查这两个目录。"
+          }
+        }
+      }
+    },
+    "The original Aries session is busy or waiting for approval. Check it in Aries and retry when idle.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original Aries session is busy or waiting for approval. Check it in Aries and retry when idle."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Aries 会话正在处理任务或等待授权。请在 Aries 中查看，待空闲后重试。"
+          }
+        }
+      }
+    },
+    "The original Aries session is archived. Click Retry, then Continue Aries Session to restore it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original Aries session is archived. Click Retry, then Continue Aries Session to restore it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原 Aries 会话已归档。点击「重试」，再点「续聊原 Aries 会话」即可恢复。"
+          }
+        }
+      }
+    },
+    "The last Aries turn was canceled. Click Retry, then Continue Aries Session to start another turn.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last Aries turn was canceled. Click Retry, then Continue Aries Session to start another turn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一轮 Aries 任务已取消。点击「重试」，再点「续聊原 Aries 会话」可开始新一轮。"
+          }
+        }
+      }
+    },
+    "The original session cannot accept a follow-up. Check it in Aries or start a new session.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original session cannot accept a follow-up. Check it in Aries or start a new session."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原会话当前无法接收复审消息。请在 Aries 中检查会话，或手动新建会话。"
+          }
+        }
+      }
+    },
+    "Could not verify that Aries restored the original session. Check the session in Aries before retrying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify that Aries restored the original session. Check the session in Aries before retrying."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认 Aries 已恢复原会话。请先在 Aries 中检查会话，再重试。"
+          }
+        }
+      }
+    },
+    "Restoring the archived Aries session...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restoring the archived Aries session..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在恢复已归档的 Aries 会话…"
           }
         }
       }

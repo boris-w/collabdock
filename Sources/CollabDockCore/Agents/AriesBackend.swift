@@ -7,13 +7,14 @@ import Foundation
 /// - Fetches `+refs/pull/<N>/head:refs/collabdock/pr-<N>` and verifies the exact `headSHA` without modifying the user's current branch or working tree.
 /// - Defaults to Aries native isolated worktrees (`source.kind == "worktree"`, `baseBranch == headSHA`); Aries owns worktree lifecycle and cleanup.
 /// - Never requests elevated/bypass permission modes; omits `modeId` so Aries applies the provider's default permission policy and surfaces waiting-for-permission states.
-/// - Continues an existing Aries session only when engine == `.aries`, commit SHA matches, the session is idle (not archived, no pending permissions), and (in worktree mode) the worktree HEAD still matches `headSHA`.
+/// - Only a manually confirmed follow-up can restore its archived session or start a new turn after cancellation. Never moves HEAD.
 public struct AriesBackend: ReviewBackend, SessionCancelling {
     public let kind: ExecutionBackendKind = .aries
     public let client: AriesClient
     private let runner: any ProcessRunner
     private let pendingCreations = PendingCreationStore()
     private var sessionTitlePrefix = LodyConfig.defaultSessionTitlePrefix
+    private var confirmedSessionID: String?
 
     private struct CreationFingerprint: Hashable, Sendable {
         let itemID: String
@@ -79,10 +80,11 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         self.runner = runner
     }
 
-    /// Snapshot this dispatch's preference while sharing the pending creation store across retries.
-    package func withSessionTitlePrefix(_ prefix: String) -> Self {
+    /// Keep confirmation local to one dispatch while sharing the creation retry store.
+    package func forDispatch(sessionTitlePrefix: String, confirmedSessionID: String?) -> Self {
         var copy = self
-        copy.sessionTitlePrefix = prefix
+        copy.sessionTitlePrefix = sessionTitlePrefix
+        copy.confirmedSessionID = confirmedSessionID
         return copy
     }
 
@@ -94,7 +96,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
               case .codeChange(let code) = request.item.payload,
               code.number > 0,
               Self.isSafeRefName(code.baseRef),
-              Self.isValidHexSHA(code.headSHA) else {
+              CodeChangePayload.validatedHexSHA(code.headSHA) != nil else {
             throw AriesError.invalidCheckout
         }
 
@@ -102,22 +104,16 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             throw AriesError.invalidCheckout
         }
 
-        let gitPath = request.environment?.git.executablePath ?? "/usr/bin/git"
-        var env = AgentSessionRunner.sanitizedEnvironment(from: request.environment)
-        env["GIT_TERMINAL_PROMPT"] = "0"
-
         onProgress(CoreL10n.string("Fetching PR commit in local repository..."))
-        let prRef = "refs/collabdock/pr-\(code.number)"
-        let fetchResult = await runner.run(
-            executablePath: gitPath,
+        let fetchResult = await runGit(
+            in: root,
+            environment: request.environment,
             arguments: [
-                "-C", root,
                 "fetch", "--no-tags", "--no-write-fetch-head",
                 "origin",
-                "+refs/pull/\(code.number)/head:\(prRef)",
+                "+refs/pull/\(code.number)/head:\(code.ariesReviewRef)",
                 "+refs/heads/\(code.baseRef):refs/remotes/origin/\(code.baseRef)"
             ],
-            environment: env,
             timeoutSeconds: 45
         )
         guard fetchResult.succeeded else {
@@ -132,18 +128,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             throw WorkspaceError.fetchFailed(safeDetail.isEmpty ? CoreL10n.string("git fetch failed") : safeDetail)
         }
 
-        let revResult = await runner.run(
-            executablePath: gitPath,
-            arguments: ["-C", root, "rev-parse", "--verify", "\(prRef)^{commit}"],
-            environment: env,
-            timeoutSeconds: 10
-        )
-        let fetchedSHA = revResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard revResult.succeeded,
-              !fetchedSHA.isEmpty,
-              fetchedSHA.caseInsensitiveCompare(code.headSHA) == .orderedSame else {
-            throw AriesError.staleHead
-        }
+        try await verifyReviewTarget(code, in: root, environment: request.environment)
 
         let rootURL = URL(fileURLWithPath: root, isDirectory: true)
         return PreparedWorkspaceContext(
@@ -163,59 +148,32 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
 
         guard request.item.platform == .github,
               case .codeChange(let code) = request.item.payload,
-              Self.isValidHexSHA(code.headSHA) else {
+              CodeChangePayload.validatedHexSHA(code.headSHA) != nil else {
             throw AriesError.invalidCheckout
         }
 
         let prompt = AgentCommandBuilder().buildPrompt(
             item: request.item,
             preset: request.preset,
-            extraInstructions: request.plan.extraInstructions,
-            previousReview: request.plan.previousReview,
-            continuityMode: request.plan.continuityMode
+            plan: request.plan
         )
 
-        let canContinue = request.plan.continuityMode == .continueSessionIncremental
-            && (request.plan.previousReview?.canContinue(on: .aries, for: request.item) ?? false)
-
-        if canContinue {
-            guard let previousSessionID = request.plan.previousReview?.sessionID?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !previousSessionID.isEmpty else {
-                throw AriesError.rejected
-            }
-
-            let agent = try await client.fetchAgent(previousSessionID)
-            guard agent.isSettledIdle, !agent.archived else {
-                throw AriesError.rejected
-            }
-
-            if request.plan.useIsolatedWorktree {
-                guard let agentCWD = agent.cwd, !agentCWD.isEmpty else {
-                    throw AriesError.staleHead
-                }
-                let gitPath = request.environment?.git.executablePath ?? "/usr/bin/git"
-                var env = AgentSessionRunner.sanitizedEnvironment(from: request.environment)
-                env["GIT_TERMINAL_PROMPT"] = "0"
-                let headResult = await runner.run(
-                    executablePath: gitPath,
-                    arguments: ["-C", agentCWD, "rev-parse", "--verify", "HEAD^{commit}"],
-                    environment: env,
-                    timeoutSeconds: 10
-                )
-                let headCommit = headResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard headResult.succeeded,
-                      !headCommit.isEmpty,
-                      headCommit.caseInsensitiveCompare(code.headSHA) == .orderedSame else {
-                    throw AriesError.staleHead
-                }
-            }
-
-            if request.cancellationToken.isCancelled {
-                throw AgentRunnerError.cancelled
-            }
+        if request.plan.continuityMode == .continueSessionIncremental,
+           let previous = request.plan.previousReview,
+           previous.canContinue(on: .aries, for: request.item),
+           let previousSessionID = previous.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            let agentCWD = try await prepareFollowUp(
+                sessionID: previousSessionID,
+                code: code,
+                sameCommit: previous.reviewedHeadSHA.caseInsensitiveCompare(code.headSHA) == .orderedSame,
+                request: request,
+                onProgress: onProgress
+            )
 
             onProgress(CoreL10n.string("Sending follow-up message to Aries session..."))
+            if request.cancellationToken.isCancelled || Task.isCancelled {
+                throw AgentRunnerError.cancelled
+            }
             try await client.sendMessage(agentID: previousSessionID, text: prompt)
 
             if request.cancellationToken.isCancelled {
@@ -226,7 +184,7 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             let handle = AgentSessionHandle(
                 engine: .aries,
                 sessionID: previousSessionID,
-                workspacePath: agent.cwd ?? request.workspace.workspaceURL.path,
+                workspacePath: agentCWD,
                 launchMode: .nativeBackgroundSession
             )
             return AgentRunResult(
@@ -416,16 +374,94 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
         return true
     }
 
-    private static func isValidHexSHA(_ raw: String) -> Bool {
-        guard !raw.isEmpty else { return false }
-        return raw.unicodeScalars.allSatisfy { scalar in
-            switch scalar.value {
-            case 0x30...0x39, 0x41...0x46, 0x61...0x66:
-                return true
-            default:
-                return false
-            }
+    /// A canceled last turn still counts as canceled in the monitor. Only a new,
+    /// explicit user message may start another turn on the same idle agent.
+    private func validateFollowUp(_ agent: AriesClient.AgentInfo) throws {
+        if agent.hasPendingPermissions || agent.isWaitingOnWork || agent.status == "running" {
+            throw AriesError.sessionBusy
         }
+        guard agent.status == "idle" else { throw AriesError.cannotResume }
+        if agent.archived && confirmedSessionID != agent.id { throw AriesError.sessionArchived }
+        if agent.executionPhase == "canceled" || agent.executionPhase == "cancelled" {
+            guard confirmedSessionID == agent.id else { throw AriesError.turnCanceled }
+        } else if !agent.isSettledIdle {
+            throw AriesError.cannotResume
+        }
+    }
+
+    private func prepareFollowUp(
+        sessionID: String,
+        code: CodeChangePayload,
+        sameCommit: Bool,
+        request: AgentRunRequest,
+        onProgress: @escaping @Sendable (String) -> Void
+    ) async throws -> String {
+        let agent = try await client.fetchAgent(sessionID)
+        try validateFollowUp(agent)
+        guard let cwd = agent.cwd else { throw AriesError.staleHead }
+        // The isolation preference applies only to new sessions. Check the original
+        // directory before restoring, since restoration also activates its ancestors.
+        try await verifyReviewTarget(code, in: cwd, environment: request.environment, allowMatchingHEAD: sameCommit)
+        guard agent.archived else { return cwd }
+
+        onProgress(CoreL10n.string("Restoring the archived Aries session..."))
+        if request.cancellationToken.isCancelled || Task.isCancelled {
+            throw AgentRunnerError.cancelled
+        }
+        let restored: AriesClient.AgentInfo
+        do {
+            restored = try await client.restoreAgent(sessionID)
+        } catch {
+            throw AriesError.restoreFailed
+        }
+        if request.cancellationToken.isCancelled || Task.isCancelled {
+            throw AgentRunnerError.cancelled
+        }
+        guard !restored.archived else { throw AriesError.restoreFailed }
+        try validateFollowUp(restored)
+        guard restored.cwd == cwd else { throw AriesError.staleHead }
+        try await verifyReviewTarget(code, in: cwd, environment: request.environment, allowMatchingHEAD: sameCommit)
+        return cwd
+    }
+
+    private func runGit(
+        in directory: String,
+        environment: EnvironmentSnapshot?,
+        arguments: [String],
+        timeoutSeconds: TimeInterval
+    ) async -> ProcessOutput {
+        var env = AgentSessionRunner.sanitizedEnvironment(from: environment)
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        return await runner.run(
+            executablePath: environment?.git.executablePath ?? "/usr/bin/git",
+            arguments: ["-C", directory] + arguments,
+            environment: env,
+            timeoutSeconds: timeoutSeconds
+        )
+    }
+
+    private func verifyReviewTarget(
+        _ code: CodeChangePayload,
+        in directory: String,
+        environment: EnvironmentSnapshot?,
+        allowMatchingHEAD: Bool = false
+    ) async throws {
+        func matches(_ ref: String) async throws -> Bool {
+            let result = await runGit(
+                in: directory,
+                environment: environment,
+                arguments: ["rev-parse", "--verify", "\(ref)^{commit}"],
+                timeoutSeconds: 10
+            )
+            let sha = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard result.succeeded, !sha.isEmpty else { throw AriesError.staleHead }
+            return sha.caseInsensitiveCompare(code.headSHA) == .orderedSame
+        }
+
+        // Only a repeat of the same commit can rely on HEAD alone. For a new round
+        // at a different commit, even a matching HEAD must not mask a stale PR ref.
+        if allowMatchingHEAD, try await matches("HEAD") { return }
+        guard try await matches(code.ariesReviewRef) else { throw AriesError.staleHead }
     }
 
     private static let urlUserInfoRegex: NSRegularExpression = {
@@ -458,4 +494,8 @@ public struct AriesBackend: ReviewBackend, SessionCancelling {
             || lower.contains("name or service not known")
             || lower.contains("temporary failure in name resolution")
     }
+}
+
+private extension CodeChangePayload {
+    var ariesReviewRef: String { "refs/collabdock/pr-\(number)" }
 }

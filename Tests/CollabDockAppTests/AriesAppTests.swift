@@ -56,20 +56,31 @@ struct AriesAppTests {
         #expect(saved.ariesModel == "model-x")
     }
 
-    @Test func reReviewUsesOnlyMatchingAgentAndHead() {
+    @Test func reReviewUsesMatchingAgentAcrossValidHeads() {
         let app = AppCoordinator(previewMode: true, autoStart: false)
         var item = AppFixtures.prItem(sha: sha)
         for engine in AgentEngine.selectableEngines {
-            for previous in [sha, "other"] {
+            for previous in [sha, String(repeating: "b", count: 40), "other", ""] {
                 item.previousReview = PreviousReviewContext(previousItemID: "previous", reviewedHeadSHA: previous,
                     reviewedAt: Date(), engine: engine, model: "original", sessionID: "review-1")
                 let plan = app.defaultPlan(for: item, engine: .aries)
-                let mayContinue = engine == .aries && previous == sha
+                let mayContinue = engine == .aries && previous.count == 40
                 #expect((plan.continuityMode == .continueSessionIncremental) == mayContinue)
                 #expect(plan.lodyAgentConfig == nil)
                 #expect(plan.model == (mayContinue ? "original" : "default"))
                 #expect((app.defaultPlan(for: item).continuityMode == .continueSessionIncremental) == (engine == .lody))
             }
+        }
+    }
+
+    @Test func newHeadNeedsUsableOriginalSessionID() {
+        let app = AppCoordinator(previewMode: true, autoStart: false)
+        var item = AppFixtures.prItem(sha: sha)
+        for id in [nil, "", " \n "] {
+            item.previousReview = PreviousReviewContext(previousItemID: "previous",
+                reviewedHeadSHA: String(repeating: "b", count: 40), reviewedAt: Date(),
+                engine: .aries, model: "original", sessionID: id)
+            #expect(app.defaultPlan(for: item, engine: .aries).continuityMode == .freshSessionIncremental)
         }
     }
 

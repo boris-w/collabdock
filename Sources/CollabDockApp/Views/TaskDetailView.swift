@@ -945,6 +945,15 @@ struct TaskDetailView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
+                    if !isAutoStartedActive {
+                        Text(L("Continuing restores an archived session, including its workspace and project."))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 9)
+                    }
                 } else if isContinuingExistingLodySession, let sid = item.previousReview?.sessionID {
                     CDHairlineDivider()
                     let shortSID = String(sid.prefix(8))
@@ -1150,9 +1159,7 @@ struct TaskDetailView: View {
                 let previewText = AgentCommandBuilder().buildPrompt(
                     item: item,
                     preset: selectedPreset,
-                    extraInstructions: plan.extraInstructions,
-                    previousReview: plan.previousReview,
-                    continuityMode: plan.continuityMode
+                    plan: plan
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(isAries ? L("Message to send to Aries") : L("Message to send to Lody"))
@@ -1165,7 +1172,7 @@ struct TaskDetailView: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(height: 76)
+                    .frame(height: isContinuingExistingAriesSession ? 176 : 76)
                     .padding(8)
                     .background(
                         CDTheme.subtleSurface(for: scheme),

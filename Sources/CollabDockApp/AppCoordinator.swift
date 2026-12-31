@@ -129,6 +129,7 @@ public final class AppCoordinator {
     private var lodyMonitorTasks: [String: Task<Void, Never>] = [:]
     private var runRegistry = ExecutionRunRegistry()
     private var syncState = InboxSyncState()
+    private(set) var refreshingPRIDs: Set<String> = []
     private var isReconcilingPRStates: Bool = false
     private var lastMyPRSyncAt: Date? = nil
     private var isSyncingMyPRs: Bool = false
@@ -1265,11 +1266,6 @@ public final class AppCoordinator {
             return
         }
 
-        // 若手动刷新且之前缺 notifications 权限，先重探一次 gh auth status，用户刷完权限无需重启 App 即可秒切 304 零消耗模式
-        if manual && environment?.githubAuth.hasNotificationsScope == false {
-            await refreshEnvironment()
-        }
-
         isSyncing = true
         if lastSyncError != nil {
             lastSyncError = nil
@@ -1277,6 +1273,11 @@ public final class AppCoordinator {
         defer {
             isSyncing = false
             lastSyncAt = clock.now
+        }
+
+        // Set isSyncing before the first suspension, including the manual auth check.
+        if manual && environment?.githubAuth.hasNotificationsScope == false {
+            await refreshEnvironment()
         }
 
         let rules = settings.effectiveRules(for: .github)
@@ -1308,7 +1309,10 @@ public final class AppCoordinator {
                     autoCompleteApprovedOrClosedPRs: false,
                     previousState: syncState,
                     reconcileIntervalSeconds: reconcileIntervalSeconds
-                )
+                ),
+                updatePendingPR: { original, refreshed in
+                    try await self.applyPRRefresh(original: original, refreshed: refreshed, store: store)
+                }
             )
             syncState = result.state
             if rateLimitedUntil != result.state.rateLimitedUntil {
@@ -1846,13 +1850,67 @@ public final class AppCoordinator {
         }
     }
 
-    public func retryFailedItem(id: String) {
-        guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
-        items[idx].status = .pendingConfirmation
-        items[idx].errorMessage = nil
-        items[idx].progressMessage = nil
-        selectedTab = .inbox
-        requestedDetailItemID = id
+    /// A poll or retry can finish after a user starts, completes or removes the original card.
+    /// Check both before submitting the write and after the store returns to the main actor.
+    private func applyPRRefresh(
+        original: CollaborationItem, refreshed: CollaborationItem, store: any TaskStore
+    ) async throws -> Bool {
+        guard items.contains(original) else { return false }
+        do {
+            try await store.upsertItem(refreshed)
+        } catch {
+            throw PersistenceError(operation: .upsertItem, underlying: error)
+        }
+        guard let idx = items.firstIndex(of: original) else { return false }
+        items[idx] = refreshed
+        return true
+    }
+
+    @discardableResult
+    public func retryFailedItem(id: String) -> Task<Void, Never>? {
+        guard let idx = items.firstIndex(where: { $0.id == id && $0.status == .failed }) else { return nil }
+        let original = items[idx]
+        guard original.needsPRRefresh else {
+            items[idx].status = .pendingConfirmation
+            items[idx].errorMessage = nil
+            items[idx].progressMessage = nil
+            selectedTab = .inbox
+            requestedDetailItemID = id
+            return nil
+        }
+
+        guard !isPreviewMode, !id.hasPrefix("demo-") else { return nil }
+        guard let store = taskStore else {
+            let message = L("Local database unavailable; cannot run review")
+            lastSystemNotice = message
+            items[idx].recordPRRefreshFailure(message)
+            return nil
+        }
+        guard refreshingPRIDs.insert(id).inserted else { return nil }
+        return Task {
+            defer { refreshingPRIDs.remove(id) }
+            guard items.contains(original) else { return }
+            do {
+                let context = ConnectorBuildContext(
+                    platform: .github, rules: settings.effectiveRules(for: .github), environment: environment
+                )
+                guard let code = original.gitHubPR,
+                      let fetcher = connectorFactory.makePRFetcher(context: context),
+                      fetcher.platform == .github else { throw GitHubConnectorError.invalidResponse }
+                let latest = try await fetcher.fetchPullRequest(reference: "\(code.repository)#\(code.number)")
+                guard let refreshed = original.refreshingPR(from: latest) else {
+                    throw GitHubConnectorError.invalidResponse
+                }
+                guard try await applyPRRefresh(original: original, refreshed: refreshed, store: store) else { return }
+                selectedTab = .inbox
+                requestedDetailItemID = id
+            } catch {
+                guard let index = items.firstIndex(of: original) else { return }
+                let message = L("Could not refresh the PR. %@", error.localizedDescription)
+                lastSystemNotice = message
+                items[index].recordPRRefreshFailure(message)
+            }
+        }
     }
 
     public func openHandoff(for item: CollaborationItem) {
@@ -2117,6 +2175,15 @@ public final class AppCoordinator {
         }
 
         let runPlan = effectivePlan
+        // Bind permission to the original session selected on this confirmation card.
+        // Never persist it or pass it to automatic reviews, previews, or status polling.
+        let confirmedAriesSessionID: String? = {
+            guard !autoStarted, isAries, targetItem.status == .pendingConfirmation,
+                  runPlan.continuityMode == .continueSessionIncremental,
+                  let previous = targetItem.previousReview, previous == runPlan.previousReview,
+                  previous.canContinue(on: .aries, for: targetItem) else { return nil }
+            return previous.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }()
         return Task {
             defer {
                 self.runRegistry.finish(ticket)
@@ -2136,7 +2203,10 @@ public final class AppCoordinator {
                 let envSnapshot = self.environment
 
                 let selectedBackend: any ReviewBackend = isAries
-                    ? self.ariesBackend.withSessionTitlePrefix(lodyConfig.sessionTitlePrefix)
+                    ? self.ariesBackend.forDispatch(
+                        sessionTitlePrefix: lodyConfig.sessionTitlePrefix,
+                        confirmedSessionID: confirmedAriesSessionID
+                    )
                     : self.backendFactory.makeLodyBackend(
                         config: lodyConfig,
                         catalog: lodyCatalogSnapshot
@@ -2221,9 +2291,7 @@ public final class AppCoordinator {
                 }
                 if let updatedIdx = items.firstIndex(where: { $0.id == itemID }) {
                     let errMsg = error.localizedDescription
-                    items[updatedIdx].status = .failed
-                    items[updatedIdx].progressMessage = nil
-                    items[updatedIdx].errorMessage = errMsg
+                    items[updatedIdx].recordDispatchFailure(error)
                     selectedTab = .inbox
                     if autoStarted {
                         notifyAutoStartFailureIfNeeded(for: items[updatedIdx], message: errMsg, enabled: notifyEnabled)
@@ -2996,7 +3064,7 @@ public final class AppCoordinator {
                         number: 482,
                         baseRef: "main",
                         headRef: "feat/jwks-cache",
-                        headSHA: "a1b2c3d",
+                        headSHA: String(repeating: "a1b2c3d4", count: 5),
                         additions: 312,
                         deletions: 48,
                         changedFiles: 9

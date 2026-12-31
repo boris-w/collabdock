@@ -971,19 +971,19 @@
         }
       }
     },
-    "Aries checks out the verified PR commit in its own isolated worktree and manages cleanup when sessions are archived. CollabDock never bypasses Aries permission prompts; sessions requiring approval show Needs Permission.": {
+    "Aries manages isolated worktrees for new sessions. Resuming a session keeps its original directory and leaves HEAD unchanged. The card shows Needs Permission when Aries requests approval.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aries checks out the verified PR commit in its own isolated worktree and manages cleanup when sessions are archived. CollabDock never bypasses Aries permission prompts; sessions requiring approval show Needs Permission."
+            "value": "Aries manages isolated worktrees for new sessions. Resuming a session keeps its original directory and leaves HEAD unchanged. The card shows Needs Permission when Aries requests approval."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aries 会在自有隔离 Worktree 中检出经校验的 PR 提交，并在会话归档后按 Aries 设置自动清理。CollabDock 绝不绕过 Aries 权限确认；需要授权的会话会显示「等待授权」。"
+            "value": "Aries 管理新会话的隔离 Worktree。续聊沿用原目录，保持 HEAD 不变。需要授权时，卡片会显示「等待授权」。"
           }
         }
       }
@@ -1991,6 +1991,23 @@
         }
       }
     },
+    "Continuing restores an archived session, including its workspace and project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuing restores an archived session, including its workspace and project."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点「续聊原 Aries 会话」会恢复已归档的会话及其所属工作区和项目。"
+          }
+        }
+      }
+    },
     "Continue Lody Session": {
       "extractionState": "manual",
       "localizations": {
@@ -2943,6 +2960,23 @@
         }
       }
     },
+    "Could not refresh the PR. %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not refresh the PR. %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新 PR 失败。%@"
+          }
+        }
+      }
+    },
     "Failed to cancel Aries session: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -3623,19 +3657,19 @@
         }
       }
     },
-    "Leave blank to use the built-in default for the current UI language. Only the rendered template (plus any extra note) is sent to the selected review tool.": {
+    "Leave blank to use the default in your UI language. The message includes your template and any extra note. Resumed Aries sessions also receive both commit SHAs and Git instructions.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leave blank to use the built-in default for the current UI language. Only the rendered template (plus any extra note) is sent to the selected review tool."
+            "value": "Leave blank to use the default in your UI language. The message includes your template and any extra note. Resumed Aries sessions also receive both commit SHAs and Git instructions."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "留空则自动使用当前界面语言的内置默认模板。仅发送渲染后的模板（及可选补充指令）给所选审查工具。"
+            "value": "留空使用当前界面语言的默认模板。消息包含渲染后的模板和补充指令。续聊原 Aries 会话时还会附上前后两次的提交 SHA 和审查方法。"
           }
         }
       }
@@ -5353,6 +5387,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近审查明细（最新 20 条）"
+          }
+        }
+      }
+    },
+    "Refreshing PR...": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshing PR..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在刷新 PR…"
           }
         }
       }

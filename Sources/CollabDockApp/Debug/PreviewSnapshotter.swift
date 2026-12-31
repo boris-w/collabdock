@@ -152,6 +152,30 @@ public enum PreviewSnapshotter {
             to: dir.appendingPathComponent("detail-aries-light.png")
         )
 
+        // Keep the original Aries card and let defaultPlan select continuation for an updated PR.
+        if let idx = ariesDetailCoord.items.firstIndex(where: { $0.id == "demo-gh-482" }) {
+            ariesDetailCoord.items[idx].previousReview = PreviousReviewContext(
+                previousItemID: "demo-gh-482-r1",
+                reviewedHeadSHA: String(repeating: "9a8b7c6d", count: 5),
+                reviewedAt: Date().addingTimeInterval(-3600),
+                engine: .aries,
+                model: "gpt-5.4",
+                sessionID: "11111111-2222-4333-8444-555555555555"
+            )
+            ariesDetailCoord.items[idx].reviewRound = 2
+            render(
+                view: MenuBarContentView(
+                    coordinator: ariesDetailCoord,
+                    initialDetailItemID: "demo-gh-482",
+                    initialShowPromptPreview: true
+                ),
+                scheme: .light,
+                height: CDTheme.detailHeight + 104,
+                language: language,
+                to: dir.appendingPathComponent("detail-aries-resume-light.png")
+            )
+        }
+
         let ariesSettingsCoord = AppCoordinator(previewMode: true)
         ariesSettingsCoord.settings.defaultEngine = .aries
         ariesSettingsCoord.settings.ariesProvider = "codex"
