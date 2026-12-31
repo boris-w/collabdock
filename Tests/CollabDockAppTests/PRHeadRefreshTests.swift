@@ -292,3 +292,43 @@ extension PRHeadRefreshTests {
         #expect(await store.items[old.id] == old)
     }
 }
+
+extension PRHeadRefreshTests {
+    @Test("Select the latest snapshot within a PR without changing the relative order of other cards")
+    func newestPerPR() async throws {
+        let old = card()
+        let older = AppFixtures.candidate(sha: String(repeating: "d", count: 40))
+        let other = AppFixtures.candidate(number: 8, sha: reviewed)
+        let newest = AppFixtures.candidate(sha: latest)
+        let last = AppFixtures.candidate(number: 9, sha: latest)
+        for batch in [[older, other, newest, last], [newest, other, older, last]] {
+            let store = MemoryTaskStore(items: [old])
+            let source = ScriptedSource(.success(PollBatch(candidates: batch)))
+            let h = AppCoordinatorTests.Harness(store: store, connectors: FakeConnectorFactory(source: source))
+            await h.coordinator.loadPersistedItems()
+            await h.coordinator.syncNow()
+            let cards = h.coordinator.items
+            #expect(cards.map(\.id) == [other.item.id, last.item.id, old.id])
+            #expect(cards.last?.payload == newest.item.payload)
+            #expect(await store.items[old.id]?.payload == newest.item.payload)
+            #expect(await store.seen[newest.dedupeKey] == old.id)
+            #expect(h.system.incoming.count == 2)
+        }
+    }
+
+    @Test("When a snapshot cannot be saved its event must not be lost")
+    func pendingUpdateStorageFailure() async {
+        let old = card()
+        let candidate = AppFixtures.candidate(sha: latest)
+        let store = MemoryTaskStore(items: [old])
+        await store.fail(.upsertItem)
+        let source = ScriptedSource(.success(PollBatch(candidates: [candidate])))
+        let h = AppCoordinatorTests.Harness(store: store, connectors: FakeConnectorFactory(source: source))
+        await h.coordinator.loadPersistedItems()
+        await h.coordinator.syncNow()
+        #expect(h.coordinator.items == [old])
+        #expect(await store.items[old.id] == old)
+        #expect(await store.seen[candidate.dedupeKey] == nil)
+        #expect(h.coordinator.lastSyncError != nil || h.coordinator.lastSystemNotice != nil)
+    }
+}
