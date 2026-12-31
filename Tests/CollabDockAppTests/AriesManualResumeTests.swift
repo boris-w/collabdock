@@ -7,12 +7,18 @@ import Testing
 private actor PreviousAriesTurn: AriesTransport, ProcessRunner {
     enum Scenario: Sendable {
         case canceled, archived, missingRef, waiting, pendingPermission, interrupted, wrongReply
-        case stillArchived, becomesBusy, losesRef, restoreFails
+        case stillArchived, becomesBusy, losesRef, restoreFails, changedDirectory, inbox, delayed
     }
     let scenario: Scenario
     private(set) var events: [String] = []
     private var restored = false
     private var sent = false
+    private var pending: CheckedContinuation<Void, Never>?
+    var isRestoring: Bool { pending != nil }
+    func completeRestore() {
+        pending?.resume()
+        pending = nil
+    }
     init(_ scenario: Scenario) { self.scenario = scenario }
 
     func run(executablePath: String, arguments: [String], environment: [String: String],
@@ -34,6 +40,8 @@ private actor PreviousAriesTurn: AriesTransport, ProcessRunner {
         if ![.canceled, .interrupted].contains(scenario) && (!restored || scenario == .stillArchived) {
             agent["archivedAt"] = "2025-01-01T00:00:00Z"
         }
+        if restored && scenario == .changedDirectory { agent["cwd"] = "/Users/dev/code/elsewhere" }
+        if scenario == .inbox { agent["pendingInboxCount"] = 1 }
         if scenario == .waiting { agent["waitingOnWorkers"] = 1 }
         if scenario == .pendingPermission { agent["pendingPermissions"] = [["id": "pending"]] }
         if restored && scenario == .wrongReply { agent["id"] = "other" }
@@ -53,6 +61,7 @@ private actor PreviousAriesTurn: AriesTransport, ProcessRunner {
             return try reply()
         case "refresh_agent_request":
             guard request?["restore"] as? Bool == true, scenario != .restoreFails else { throw AriesError.rejected }
+            if scenario == .delayed { await withCheckedContinuation { pending = $0 } }
             restored = true
             return try reply()
         case "send_agent_message_request":
@@ -79,7 +88,13 @@ struct AriesManualResumeTests {
         app.items = [item]
         var plan = app.defaultPlan(for: item)
         plan.targetDirectoryOverride = "/Users/dev/code/backend"
-        await app.confirmAndRun(itemID: item.id, plan: plan, autoStarted: automatic)?.value
+        let work = app.confirmAndRun(itemID: item.id, plan: plan, autoStarted: automatic)
+        if service.scenario == .delayed {
+            #expect(await eventually { await service.isRestoring })
+            app.cancelRunningItem(id: item.id)
+            await service.completeRestore()
+        }
+        await work?.value
         return try #require(app.items.first)
     }
 
@@ -106,7 +121,7 @@ struct AriesManualResumeTests {
     }
 
     @Test("Invalid checkout, permission waits and active workers block any restore or send",
-          arguments: [PreviousAriesTurn.Scenario.missingRef, .waiting, .pendingPermission, .interrupted])
+          arguments: [PreviousAriesTurn.Scenario.missingRef, .waiting, .pendingPermission, .interrupted, .inbox])
     private func neverDisturbActiveWork(_ scenario: PreviousAriesTurn.Scenario) async throws {
         let service = PreviousAriesTurn(scenario)
         let card = try await run(service, automatic: false)
@@ -136,8 +151,19 @@ extension AriesManualResumeTests {
         #expect(!events.contains("update_agent_request"))
     }
 
+    @Test("Stop during restore prevents the late reply from sending a new turn")
+    func cancelWhileRestoring() async throws {
+        let service = PreviousAriesTurn(.delayed)
+        let card = try await run(service, automatic: false)
+        #expect(card.status == .pendingConfirmation)
+        #expect(card.sessionID == nil)
+        let events = await service.events
+        #expect(!events.contains("send_agent_message_request"))
+        #expect(!events.contains("workspace.create.request"))
+    }
+
     @Test("A restore must return the right idle agent with a valid checkout before a message is sent",
-          arguments: [PreviousAriesTurn.Scenario.stillArchived, .wrongReply, .becomesBusy, .losesRef, .restoreFails])
+          arguments: [PreviousAriesTurn.Scenario.stillArchived, .wrongReply, .becomesBusy, .losesRef, .restoreFails, .changedDirectory])
     private func verifyAfterRestore(_ scenario: PreviousAriesTurn.Scenario) async throws {
         let service = PreviousAriesTurn(scenario)
         let card = try await run(service, automatic: false)
